@@ -1,0 +1,2684 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>馬來西亞即時天氣預報 | Malaysia Weather Live</title>
+  <meta name="description" content="整合馬來西亞政府官方開放資料 API (MET Malaysia / data.gov.my) 與即時氣象數據的互動式馬來西亞天氣預報網頁。" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230c5aa6'/%3E%3Ccircle cx='13' cy='13' r='5' fill='%23fde047'/%3E%3Cpath d='M12 24h12a4 4 0 0 0 .4-8A5.5 5.5 0 0 0 13.5 14.5 4.8 4.8 0 0 0 12 24Z' fill='%23ffffff'/%3E%3C/svg%3E" />
+
+  <!-- 字體引入：Noto Sans TC、Plus Jakarta Sans 與等寬數字字體 JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    if (typeof tailwind !== 'undefined') {
+      tailwind.config = {
+        theme: {
+          extend: {
+            fontFamily: {
+              sans: ['"Plus Jakarta Sans"', '"Noto Sans TC"', 'system-ui', '-apple-system', 'sans-serif'],
+              mono: ['"JetBrains Mono"', 'monospace'],
+            },
+          },
+        },
+      };
+    }
+  </script>
+
+  <!-- Chart.js CDN（用於繪製平滑 24 小時溫度與降雨趨勢折線圖） -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+
+  <!-- Lucide Icons CDN -->
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+
+  <style>
+    :root {
+      --glass-bg: rgba(255, 255, 255, 0.13);
+      --glass-bg-strong: rgba(15, 23, 42, 0.34);
+      --glass-border: rgba(255, 255, 255, 0.22);
+      --glass-shadow: 0 12px 40px rgba(7, 15, 32, 0.22);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    svg {
+      max-width: 100%;
+      height: auto;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100vh;
+      color: #f8fafc;
+      font-family: "Plus Jakarta Sans", "Noto Sans TC", system-ui, -apple-system, sans-serif;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* ==================== 動態天氣背景主題 ==================== */
+    #weather-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: -2;
+      transition: background 1.2s cubic-bezier(0.22, 1, 0.36, 1);
+      background: linear-gradient(145deg, #0b4f8c 0%, #1d78b8 48%, #4da7d6 100%);
+    }
+
+    body[data-theme="clear-day"] #weather-backdrop {
+      background: linear-gradient(145deg, #0c5aa6 0%, #1d82c7 46%, #4cb3dc 82%, #86cde3 100%);
+    }
+
+    body[data-theme="cloudy-day"] #weather-backdrop {
+      background: linear-gradient(145deg, #27496d 0%, #3d6488 48%, #6385a2 100%);
+    }
+
+    body[data-theme="rain-day"] #weather-backdrop {
+      background: linear-gradient(145deg, #163047 0%, #244761 48%, #365d75 100%);
+    }
+
+    body[data-theme="storm"] #weather-backdrop {
+      background: linear-gradient(155deg, #0d1626 0%, #19283e 45%, #273952 100%);
+    }
+
+    body[data-theme="haze"] #weather-backdrop {
+      background: linear-gradient(145deg, #5c4c38 0%, #826b4e 52%, #a68d68 100%);
+    }
+
+    body[data-theme="clear-night"] #weather-backdrop {
+      background: linear-gradient(155deg, #060d1f 0%, #0e1d3b 52%, #183158 100%);
+    }
+
+    body[data-theme="rain-night"] #weather-backdrop {
+      background: linear-gradient(155deg, #070e1b 0%, #112236 52%, #1b334a 100%);
+    }
+
+    /* 背景微暗漸層遮罩，確保白天亮背景下的文字對比度 */
+    #weather-backdrop::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at 20% 0%, rgba(255, 255, 255, 0.14), transparent 55%),
+                  linear-gradient(180deg, rgba(6, 14, 28, 0.16) 0%, rgba(6, 14, 28, 0.28) 100%);
+      pointer-events: none;
+    }
+
+    /* ==================== CSS 動態天氣特效層 ==================== */
+    #weather-fx {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      overflow: hidden;
+    }
+
+    /* 晴天光暈效果 */
+    .sun-glow {
+      position: absolute;
+      top: -120px;
+      right: -80px;
+      width: 460px;
+      height: 460px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(255, 236, 168, 0.48) 0%, rgba(255, 210, 120, 0.18) 38%, transparent 70%);
+      filter: blur(8px);
+      animation: sunPulse 8s ease-in-out infinite;
+    }
+
+    .sun-ring {
+      position: absolute;
+      top: -180px;
+      right: -140px;
+      width: 600px;
+      height: 600px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 240, 185, 0.14);
+      animation: sunSpin 36s linear infinite;
+    }
+
+    @keyframes sunPulse {
+      0%, 100% { transform: scale(1); opacity: 0.85; }
+      50% { transform: scale(1.1); opacity: 1; }
+    }
+
+    @keyframes sunSpin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+
+    /* 漂浮雲層效果 */
+    .cloud-wisp {
+      position: absolute;
+      border-radius: 999px;
+      background: radial-gradient(ellipse at center, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0.04) 55%, transparent 75%);
+      filter: blur(22px);
+      animation: cloudDrift linear infinite;
+    }
+
+    @keyframes cloudDrift {
+      from { transform: translateX(-25vw); }
+      to { transform: translateX(120vw); }
+    }
+
+    /* 飄落雨滴效果 */
+    .raindrop {
+      position: absolute;
+      top: -120px;
+      width: 1.5px;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0) 0%, rgba(208, 235, 255, 0.58) 100%);
+      border-radius: 999px;
+      animation: rainFall linear infinite;
+    }
+
+    @keyframes rainFall {
+      0% { transform: translate3d(0, -10vh, 0) rotate(8deg); opacity: 0; }
+      12% { opacity: 0.75; }
+      88% { opacity: 0.65; }
+      100% { transform: translate3d(-45px, 115vh, 0) rotate(8deg); opacity: 0; }
+    }
+
+    /* 雷暴遠處閃電微閃 */
+    .lightning-veil {
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at 72% 16%, rgba(224, 242, 254, 0.34), transparent 60%);
+      opacity: 0;
+      animation: lightningFlash 9s ease-in-out infinite;
+    }
+
+    @keyframes lightningFlash {
+      0%, 91%, 100% { opacity: 0; }
+      92.2% { opacity: 0.75; }
+      93.2% { opacity: 0.12; }
+      94.1% { opacity: 0.55; }
+      95.5% { opacity: 0; }
+    }
+
+    /* 夜晚微閃星空 */
+    .star {
+      position: absolute;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 0 6px rgba(255, 255, 255, 0.75);
+      animation: starTwinkle ease-in-out infinite;
+    }
+
+    @keyframes starTwinkle {
+      0%, 100% { opacity: 0.2; transform: scale(0.85); }
+      50% { opacity: 0.95; transform: scale(1.25); }
+    }
+
+    /* 煙霞薄霧層 */
+    .haze-band {
+      position: absolute;
+      left: -20%;
+      width: 140%;
+      height: 220px;
+      background: linear-gradient(90deg, transparent, rgba(246, 224, 185, 0.14), rgba(246, 224, 185, 0.22), transparent);
+      filter: blur(28px);
+      animation: hazeFloat 16s ease-in-out infinite alternate;
+    }
+
+    @keyframes hazeFloat {
+      from { transform: translateX(-4%); }
+      to { transform: translateX(4%); }
+    }
+
+    /* ==================== 毛玻璃擬態元件 (Glassmorphism) ==================== */
+    .glass-card {
+      background: linear-gradient(155deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.08) 100%);
+      backdrop-filter: blur(20px) saturate(155%);
+      -webkit-backdrop-filter: blur(20px) saturate(155%);
+      border: 1px solid var(--glass-border);
+      box-shadow: var(--glass-shadow);
+      border-radius: 1.5rem;
+      transition: transform 0.25s ease, background 0.25s ease, border-color 0.25s ease;
+    }
+
+    .glass-card-subtle {
+      background: rgba(15, 23, 42, 0.22);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 1.1rem;
+    }
+
+    .glass-pill {
+      background: rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      transition: all 0.2s ease;
+    }
+
+    .glass-pill:hover {
+      background: rgba(255, 255, 255, 0.24);
+      border-color: rgba(255, 255, 255, 0.34);
+    }
+
+    .glass-pill.active {
+      background: rgba(255, 255, 255, 0.92);
+      color: #0f172a;
+      border-color: rgba(255, 255, 255, 0.95);
+      font-weight: 600;
+    }
+
+    .metric-card:hover {
+      background: rgba(255, 255, 255, 0.18);
+      transform: translateY(-2px);
+    }
+
+    .text-shadow-soft {
+      text-shadow: 0 2px 12px rgba(6, 15, 32, 0.28);
+    }
+
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* 骨架屏閃爍動畫 */
+    .skeleton {
+      position: relative;
+      overflow: hidden;
+      background: rgba(255, 255, 255, 0.12);
+      border-radius: 0.75rem;
+    }
+
+    .skeleton::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      transform: translateX(-100%);
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.22), transparent);
+      animation: shimmer 1.45s infinite;
+    }
+
+    @keyframes shimmer {
+      100% { transform: translateX(100%); }
+    }
+
+    /* 天氣主圖示微浮動動畫 */
+    .float-gentle {
+      animation: floatGentle 4.5s ease-in-out infinite;
+    }
+
+    @keyframes floatGentle {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-6px); }
+    }
+
+    /* 橫向滑動自訂捲軸 */
+    .scroll-thin {
+      scrollbar-width: thin;
+      scrollbar-color: rgba(255, 255, 255, 0.3) transparent;
+    }
+
+    .scroll-thin::-webkit-scrollbar {
+      height: 6px;
+      width: 6px;
+    }
+
+    .scroll-thin::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    .scroll-thin::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.28);
+      border-radius: 999px;
+    }
+
+    .scroll-thin::-webkit-scrollbar-thumb:hover {
+      background: rgba(255, 255, 255, 0.45);
+    }
+
+    /* 下拉搜尋清單玻璃背景（加深底色確保極高可讀性） */
+    .search-dropdown {
+      background: rgba(11, 22, 40, 0.92);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+    }
+
+    /* 7 天展開詳情過渡 */
+    .day-detail {
+      max-height: 0;
+      overflow: hidden;
+      transition: max-height 0.28s ease, opacity 0.25s ease;
+      opacity: 0;
+    }
+
+    .day-row[data-expanded="true"] .day-detail {
+      max-height: 160px;
+      opacity: 1;
+    }
+
+    .day-row[data-expanded="true"] .day-chevron {
+      transform: rotate(180deg);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+
+<body data-theme="clear-day" class="selection:bg-sky-300/30 selection:text-white">
+  <!-- 動態天氣背景與粒子特效層 -->
+  <div id="weather-backdrop" aria-hidden="true"></div>
+  <div id="weather-fx" aria-hidden="true"></div>
+
+  <!-- 主頁面容器 -->
+  <div class="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-7 flex flex-col gap-5">
+
+    <!-- ==================== 頂部導覽與搜尋列 ==================== -->
+    <header class="flex flex-col gap-3.5">
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-3.5">
+        <!-- 品牌識別 -->
+        <div class="flex items-center justify-between md:justify-start gap-3">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-2xl glass-pill flex items-center justify-center shrink-0">
+              <svg viewBox="0 0 28 28" class="w-6 h-6" fill="none" aria-hidden="true">
+                <circle cx="11.5" cy="11.5" r="5" fill="#FDE047" />
+                <path d="M11.5 3.2v2.1M11.5 17.7v2.1M3.2 11.5h2.1M17.7 11.5h2.1M5.7 5.7l1.5 1.5M15.8 15.8l1.5 1.5M17.3 5.7l-1.5 1.5" stroke="#FEF08A" stroke-width="1.8" stroke-linecap="round"/>
+                <path d="M10.5 22.5h11a3.8 3.8 0 0 0 .4-7.58A5.2 5.2 0 0 0 11.8 13.5a4.5 4.5 0 0 0-1.3 9Z" fill="#FFFFFF" fill-opacity="0.94"/>
+              </svg>
+            </div>
+            <div>
+              <h1 class="text-lg sm:text-xl font-bold tracking-tight text-white text-shadow-soft leading-tight">
+                馬來西亞即時天氣
+              </h1>
+              <p class="text-xs text-white/75 tracking-wide">
+                MET Malaysia 官方開放資料 · MYT (UTC+8)
+              </p>
+            </div>
+          </div>
+
+          <!-- 手機版右側控制按鈕 -->
+          <div class="flex md:hidden items-center gap-2">
+            <button id="unit-toggle-mobile" type="button" class="glass-pill px-3 py-1.5 rounded-full text-xs font-mono font-semibold text-white" aria-label="切換攝氏或華氏">
+              °C / °F
+            </button>
+            <button id="refresh-btn-mobile" type="button" class="glass-pill p-2 rounded-full text-white" title="重新整理天氣資料" aria-label="重新整理天氣資料">
+              <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- 搜尋框與桌面控制列 -->
+        <div class="flex items-center gap-2.5 w-full md:w-auto md:min-w-[460px] lg:min-w-[540px]">
+          <!-- 城市搜尋輸入框（支援中英文與馬來文） -->
+          <div class="relative flex-1" id="search-container">
+            <div class="relative flex items-center">
+              <i data-lucide="search" class="w-4 h-4 text-white/70 absolute left-3.5 pointer-events-none"></i>
+              <input
+                id="city-search-input"
+                type="text"
+                autocomplete="off"
+                placeholder="搜尋馬來西亞城市（例：吉隆坡、檳城、亞庇、Langkawi）"
+                class="w-full pl-10 pr-10 py-2.5 rounded-2xl bg-white/15 hover:bg-white/20 focus:bg-slate-900/55 border border-white/25 focus:border-white/50 text-sm text-white placeholder-white/65 outline-none backdrop-blur-md transition-all"
+                aria-label="搜尋馬來西亞城市"
+                aria-autocomplete="list"
+                aria-controls="search-results-list"
+              />
+              <button
+                id="search-clear-btn"
+                type="button"
+                class="hidden absolute right-3 text-white/70 hover:text-white p-1 rounded-full"
+                aria-label="清除搜尋文字"
+              >
+                <i data-lucide="x" class="w-4 h-4"></i>
+              </button>
+            </div>
+
+            <!-- 搜尋自動補全結果清單 -->
+            <div
+              id="search-results-dropdown"
+              class="hidden absolute left-0 right-0 mt-2 rounded-2xl search-dropdown overflow-hidden z-50 max-h-80 overflow-y-auto scroll-thin"
+              role="listbox"
+            >
+              <ul id="search-results-list" class="divide-y divide-white/10"></ul>
+            </div>
+          </div>
+
+          <!-- 桌面版：氣象警報按鈕、單位切換與更新鈕 -->
+          <div class="hidden md:flex items-center gap-2 shrink-0">
+            <button
+              id="warnings-modal-btn"
+              type="button"
+              class="glass-pill px-3.5 py-2.5 rounded-2xl text-xs font-medium text-white flex items-center gap-1.5"
+              title="查看 MET Malaysia 官方氣象與地震警報"
+            >
+              <i data-lucide="shield-alert" class="w-4 h-4 text-amber-300"></i>
+              <span>官方警報</span>
+              <span id="warnings-count-badge" class="hidden px-1.5 py-0.5 rounded-full bg-amber-400 text-slate-950 font-mono font-bold text-[11px] leading-none">0</span>
+            </button>
+
+            <!-- °C / °F 分段切換開關 -->
+            <div class="glass-pill p-1 rounded-2xl flex items-center text-xs font-mono" role="group" aria-label="溫度單位切換">
+              <button id="unit-c-btn" type="button" class="px-2.5 py-1 rounded-xl font-semibold transition-all bg-white text-slate-900">°C</button>
+              <button id="unit-f-btn" type="button" class="px-2.5 py-1 rounded-xl font-semibold transition-all text-white/80 hover:text-white">°F</button>
+            </div>
+
+            <button
+              id="refresh-btn"
+              type="button"
+              class="glass-pill p-2.5 rounded-2xl text-white flex items-center justify-center"
+              title="立即更新資料（遵循每分鐘 4 次官方 API 速率限制）"
+              aria-label="重新整理天氣資料"
+            >
+              <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 常用城市收藏列（使用 localStorage 持久化） -->
+      <div class="flex items-center gap-2 overflow-x-auto scroll-thin pb-1" aria-label="常用城市列表">
+        <span class="text-xs text-white/70 font-medium shrink-0 flex items-center gap-1 pr-1">
+          <i data-lucide="bookmark" class="w-3.5 h-3.5"></i>
+          常用城市
+        </span>
+        <div id="favorites-bar" class="flex items-center gap-2"></div>
+      </div>
+    </header>
+
+    <!-- ==================== 友善狀態/錯誤提示列 ==================== -->
+    <div id="status-banner" class="hidden rounded-2xl px-4 py-3 text-sm flex items-start sm:items-center justify-between gap-3 backdrop-blur-md border">
+      <div class="flex items-start sm:items-center gap-2.5">
+        <i id="status-banner-icon" data-lucide="alert-triangle" class="w-4 h-4 shrink-0 mt-0.5 sm:mt-0"></i>
+        <p id="status-banner-text" class="leading-snug"></p>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="status-retry-btn" type="button" class="hidden px-3 py-1 rounded-xl bg-white/20 hover:bg-white/30 text-xs font-semibold text-white transition">重試</button>
+        <button id="status-close-btn" type="button" class="p-1 text-white/75 hover:text-white" aria-label="關閉提示">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </div>
+
+    <!-- ==================== MET Malaysia 即時官方氣象警報橫幅 ==================== -->
+    <section id="alert-banner" class="hidden glass-card-subtle border-amber-300/40 bg-amber-500/15 px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div class="flex items-start gap-3">
+        <div class="w-9 h-9 rounded-xl bg-amber-400/20 border border-amber-300/40 flex items-center justify-center shrink-0 text-amber-200">
+          <i data-lucide="cloud-lightning" class="w-5 h-5"></i>
+        </div>
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-amber-400 text-slate-950">MET 官方警報</span>
+            <h2 id="alert-banner-title" class="text-sm font-semibold text-white truncate"></h2>
+          </div>
+          <p id="alert-banner-desc" class="text-xs text-white/85 mt-1 line-clamp-2"></p>
+        </div>
+      </div>
+      <button id="alert-banner-open-btn" type="button" class="shrink-0 self-start sm:self-center px-3.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-xs font-semibold text-white transition">
+        查看詳情
+      </button>
+    </section>
+
+    <!-- ==================== 載入骨架屏 (Skeleton Loader) ==================== -->
+    <section id="skeleton-loader" class="grid grid-cols-1 lg:grid-cols-12 gap-5" aria-label="載入天氣資料中">
+      <div class="lg:col-span-7 flex flex-col gap-5">
+        <div class="glass-card p-6 sm:p-7 space-y-6">
+          <div class="flex justify-between items-start">
+            <div class="space-y-2.5 w-2/3">
+              <div class="skeleton h-8 w-48"></div>
+              <div class="skeleton h-4 w-64"></div>
+            </div>
+            <div class="skeleton h-10 w-24 rounded-full"></div>
+          </div>
+          <div class="flex items-center justify-between py-2">
+            <div class="skeleton h-20 w-40"></div>
+            <div class="skeleton h-24 w-24 rounded-full"></div>
+          </div>
+          <div class="grid grid-cols-3 gap-3">
+            <div class="skeleton h-20"></div>
+            <div class="skeleton h-20"></div>
+            <div class="skeleton h-20"></div>
+          </div>
+        </div>
+        <div class="glass-card p-6 space-y-4">
+          <div class="skeleton h-6 w-44"></div>
+          <div class="skeleton h-52 w-full"></div>
+        </div>
+      </div>
+      <div class="lg:col-span-5 flex flex-col gap-5">
+        <div class="glass-card p-6">
+          <div class="skeleton h-6 w-36 mb-4"></div>
+          <div class="grid grid-cols-2 gap-3.5">
+            <div class="skeleton h-24"></div>
+            <div class="skeleton h-24"></div>
+            <div class="skeleton h-24"></div>
+            <div class="skeleton h-24"></div>
+            <div class="skeleton h-24"></div>
+            <div class="skeleton h-24"></div>
+          </div>
+        </div>
+        <div class="glass-card p-6 space-y-3">
+          <div class="skeleton h-6 w-40 mb-2"></div>
+          <div class="skeleton h-10 w-full"></div>
+          <div class="skeleton h-10 w-full"></div>
+          <div class="skeleton h-10 w-full"></div>
+          <div class="skeleton h-10 w-full"></div>
+          <div class="skeleton h-10 w-full"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 主要天氣儀表板內容 ==================== -->
+    <main id="weather-main" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+
+      <!-- 左側主欄：即時天氣卡片 + 未來 24 小時預報 -->
+      <div class="lg:col-span-7 flex flex-col gap-5 min-w-0">
+
+        <!-- 1. 即時天氣核心卡片 -->
+        <article class="glass-card p-6 sm:p-7 relative overflow-hidden">
+          <!-- 卡片頂部：城市名稱、地區類型、收藏星號 -->
+          <div class="flex items-start justify-between gap-4">
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-2">
+                <h2 id="hero-city-zh" class="text-2xl sm:text-3xl font-extrabold tracking-tight text-white text-shadow-soft">吉隆坡</h2>
+                <span id="hero-city-en" class="text-sm sm:text-base font-medium text-white/80">Kuala Lumpur</span>
+                <span id="hero-loc-badge" class="px-2 py-0.5 rounded-lg bg-white/15 border border-white/20 text-[11px] font-mono text-white/90">Tn079 · 市鎮</span>
+              </div>
+              <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:text-sm text-white/80">
+                <span class="inline-flex items-center gap-1.5">
+                  <i data-lucide="map-pin" class="w-3.5 h-3.5 text-sky-200"></i>
+                  <span id="hero-region">聯邦直轄區 · Malaysia</span>
+                </span>
+                <span class="text-white/40">•</span>
+                <span class="inline-flex items-center gap-1.5 font-mono tabular-nums">
+                  <i data-lucide="clock" class="w-3.5 h-3.5 text-sky-200"></i>
+                  <span id="hero-local-time">--:--:-- MYT</span>
+                </span>
+              </div>
+            </div>
+
+            <!-- 收藏目前城市按鈕 -->
+            <button
+              id="favorite-toggle-btn"
+              type="button"
+              class="glass-pill px-3.5 py-2 rounded-2xl text-xs font-semibold text-white flex items-center gap-1.5 shrink-0"
+              aria-label="收藏或取消收藏此城市"
+            >
+              <i id="favorite-star-icon" data-lucide="star" class="w-4 h-4"></i>
+              <span id="favorite-toggle-text" class="hidden sm:inline">收藏</span>
+            </button>
+          </div>
+
+          <!-- 卡片中段：大型溫度數值、體感、高低溫 與 動態 SVG 天氣圖示 -->
+          <div class="mt-6 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+            <div class="flex items-end gap-5">
+              <div id="hero-temp" class="text-6xl sm:text-7xl font-extrabold tracking-tighter text-white tabular-nums text-shadow-soft leading-none">
+                --°
+              </div>
+              <div class="pb-1 space-y-1">
+                <p id="hero-condition-zh" class="text-lg sm:text-xl font-bold text-white leading-tight">--</p>
+                <p id="hero-condition-bm" class="text-xs text-white/75 font-medium">--</p>
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:text-sm text-white/90 pt-0.5">
+                  <span class="tabular-nums">體感 <strong id="hero-feels-like" class="font-semibold">--°</strong></span>
+                  <span class="text-white/35">|</span>
+                  <span class="tabular-nums inline-flex items-center gap-1">
+                    <span class="text-amber-200">高</span> <strong id="hero-high">--°</strong>
+                    <span class="text-sky-200 ml-1">低</span> <strong id="hero-low">--°</strong>
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 內嵌高質感 SVG 天氣主圖示 -->
+            <div id="hero-weather-svg" class="w-24 h-24 sm:w-28 sm:h-28 shrink-0 float-gentle self-end sm:self-center" aria-hidden="true"></div>
+          </div>
+
+          <!-- 今日官方 MET 三時段預報（上午 Pagi / 下午 Petang / 夜間 Malam） -->
+          <div class="mt-6 pt-5 border-t border-white/15">
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="text-xs font-semibold uppercase tracking-wider text-white/75 flex items-center gap-1.5">
+                <i data-lucide="calendar-clock" class="w-3.5 h-3.5"></i>
+                今日 MET Malaysia 官方時段預報
+              </h3>
+              <span id="hero-summary-when" class="text-xs text-white/75"></span>
+            </div>
+            <div id="today-periods-grid" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5"></div>
+          </div>
+        </article>
+
+        <!-- 2. 未來 24 小時預報（平滑折線圖 + 橫向滑動列表雙模式） -->
+        <section class="glass-card p-5 sm:p-6 min-w-0">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div>
+              <h3 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+                <i data-lucide="trending-up" class="w-4 h-4 text-sky-200"></i>
+                未來 24 小時預報
+              </h3>
+              <p id="hourly-source-note" class="text-xs text-white/70 mt-0.5">逐時溫度變化與降雨機率</p>
+            </div>
+
+            <!-- 圖表 / 列表視圖切換 -->
+            <div class="glass-pill p-1 rounded-xl flex items-center text-xs" role="tablist" aria-label="24小時預報顯示模式">
+              <button id="hourly-tab-chart" type="button" role="tab" aria-selected="true" class="px-3 py-1 rounded-lg font-semibold bg-white text-slate-900 transition">折線圖</button>
+              <button id="hourly-tab-cards" type="button" role="tab" aria-selected="false" class="px-3 py-1 rounded-lg font-semibold text-white/80 hover:text-white transition">時段卡片</button>
+            </div>
+          </div>
+
+          <!-- Chart.js 平滑溫度折線圖容器 -->
+          <div id="hourly-chart-panel" class="w-full h-56 sm:h-64 relative">
+            <canvas id="hourly-chart-canvas" aria-label="未來 24 小時溫度趨勢折線圖"></canvas>
+          </div>
+
+          <!-- 橫向滑動時段卡片列（在折線圖模式下亦於下方提供精簡滑動條，或切換成完整卡片列） -->
+          <div id="hourly-cards-panel" class="mt-4 pt-4 border-t border-white/15">
+            <div id="hourly-strip" class="flex gap-2.5 overflow-x-auto scroll-thin pb-2"></div>
+          </div>
+        </section>
+      </div>
+
+      <!-- 右側次欄：詳細氣象數據儀表板 + 未來 7 天預報 -->
+      <div class="lg:col-span-5 flex flex-col gap-5 min-w-0">
+
+        <!-- 3. 詳細數據儀表板（濕度、風速、UV 指數、氣壓、能見度、日出日落） -->
+        <section class="glass-card p-5 sm:p-6">
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+              <i data-lucide="gauge" class="w-4 h-4 text-sky-200"></i>
+              即時氣象數據
+            </h3>
+            <span id="telemetry-badge" class="text-[11px] px-2 py-0.5 rounded-full bg-white/12 border border-white/15 text-white/80">即時感測</span>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <!-- 濕度 -->
+            <div class="glass-card-subtle metric-card p-3.5 sm:p-4 flex flex-col justify-between gap-2 transition">
+              <div class="flex items-center justify-between text-xs text-white/70">
+                <span>相對濕度</span>
+                <i data-lucide="droplets" class="w-4 h-4 text-sky-300"></i>
+              </div>
+              <div>
+                <div id="metric-humidity" class="text-2xl font-bold font-mono tabular-nums text-white">--%</div>
+                <p id="metric-humidity-desc" class="text-xs text-white/70 mt-0.5">--</p>
+              </div>
+            </div>
+
+            <!-- 風速 -->
+            <div class="glass-card-subtle metric-card p-3.5 sm:p-4 flex flex-col justify-between gap-2 transition">
+              <div class="flex items-center justify-between text-xs text-white/70">
+                <span>風速與風向</span>
+                <i data-lucide="wind" class="w-4 h-4 text-teal-300"></i>
+              </div>
+              <div>
+                <div id="metric-wind" class="text-2xl font-bold font-mono tabular-nums text-white">-- <span class="text-sm font-normal">km/h</span></div>
+                <p id="metric-wind-desc" class="text-xs text-white/70 mt-0.5">--</p>
+              </div>
+            </div>
+
+            <!-- 紫外線指數 UV -->
+            <div class="glass-card-subtle metric-card p-3.5 sm:p-4 flex flex-col justify-between gap-2 transition">
+              <div class="flex items-center justify-between text-xs text-white/70">
+                <span>紫外線指數</span>
+                <i data-lucide="sun" class="w-4 h-4 text-amber-300"></i>
+              </div>
+              <div>
+                <div class="flex items-baseline gap-2">
+                  <span id="metric-uv" class="text-2xl font-bold font-mono tabular-nums text-white">--</span>
+                  <span id="metric-uv-level" class="text-xs font-semibold px-1.5 py-0.5 rounded-md bg-white/15">--</span>
+                </div>
+                <!-- UV 風險進度條 -->
+                <div class="mt-2 h-1.5 w-full rounded-full bg-white/15 overflow-hidden">
+                  <div id="metric-uv-bar" class="h-full rounded-full transition-all duration-500" style="width: 0%; background: linear-gradient(90deg, #4ade80, #facc15, #fb923c, #ef4444, #c084fc);"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 氣壓 -->
+            <div class="glass-card-subtle metric-card p-3.5 sm:p-4 flex flex-col justify-between gap-2 transition">
+              <div class="flex items-center justify-between text-xs text-white/70">
+                <span>大氣氣壓</span>
+                <i data-lucide="activity" class="w-4 h-4 text-indigo-200"></i>
+              </div>
+              <div>
+                <div id="metric-pressure" class="text-2xl font-bold font-mono tabular-nums text-white">-- <span class="text-sm font-normal">hPa</span></div>
+                <p id="metric-pressure-desc" class="text-xs text-white/70 mt-0.5">--</p>
+              </div>
+            </div>
+
+            <!-- 能見度 -->
+            <div class="glass-card-subtle metric-card p-3.5 sm:p-4 flex flex-col justify-between gap-2 transition">
+              <div class="flex items-center justify-between text-xs text-white/70">
+                <span>能見度</span>
+                <i data-lucide="eye" class="w-4 h-4 text-cyan-200"></i>
+              </div>
+              <div>
+                <div id="metric-visibility" class="text-2xl font-bold font-mono tabular-nums text-white">-- <span class="text-sm font-normal">km</span></div>
+                <p id="metric-visibility-desc" class="text-xs text-white/70 mt-0.5">--</p>
+              </div>
+            </div>
+
+            <!-- 日出日落 -->
+            <div class="glass-card-subtle metric-card p-3.5 sm:p-4 flex flex-col justify-between gap-2 transition">
+              <div class="flex items-center justify-between text-xs text-white/70">
+                <span>日出 / 日落</span>
+                <i data-lucide="sunrise" class="w-4 h-4 text-orange-300"></i>
+              </div>
+              <div class="space-y-1">
+                <div class="flex items-center justify-between text-xs sm:text-sm font-mono tabular-nums">
+                  <span class="text-white/70">日出</span>
+                  <strong id="metric-sunrise" class="text-white">--:--</strong>
+                </div>
+                <div class="flex items-center justify-between text-xs sm:text-sm font-mono tabular-nums">
+                  <span class="text-white/70">日落</span>
+                  <strong id="metric-sunset" class="text-white">--:--</strong>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. 未來 7 天預報（MET Malaysia 官方資料 + 溫度區間條） -->
+        <section class="glass-card p-5 sm:p-6">
+          <div class="flex items-center justify-between mb-3.5">
+            <div>
+              <h3 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+                <i data-lucide="calendar-days" class="w-4 h-4 text-sky-200"></i>
+                未來 7 天官方預報
+              </h3>
+              <p class="text-xs text-white/70 mt-0.5">點擊任一日期可展開早、午、晚詳情</p>
+            </div>
+            <span class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-white/12 border border-white/15 text-white/80">MET Malaysia</span>
+          </div>
+
+          <div id="forecast-7day-list" class="divide-y divide-white/12"></div>
+        </section>
+      </div>
+    </main>
+
+    <!-- ==================== 頁尾資料來源與更新資訊 ==================== -->
+    <footer class="mt-2 pt-4 border-t border-white/15 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-white/70">
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span>官方預報與警報：<a href="https://developer.data.gov.my/realtime-api/weather" target="_blank" rel="noopener noreferrer" class="underline decoration-white/40 hover:text-white">MET Malaysia via data.gov.my</a> (CC BY 4.0)</span>
+        <span class="hidden sm:inline text-white/35">|</span>
+        <span>即時氣象與逐時：<a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer" class="underline decoration-white/40 hover:text-white">Open-Meteo</a></span>
+      </div>
+      <div class="flex items-center gap-3 font-mono tabular-nums">
+        <span id="last-updated-label">尚未更新</span>
+        <span class="text-white/35">·</span>
+        <span>自動更新：每 15 分鐘</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- ==================== MET 官方氣象與地震警報 Modal ==================== -->
+  <div id="warnings-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="warnings-modal-title">
+    <div class="w-full max-w-2xl max-h-[85vh] flex flex-col rounded-3xl search-dropdown overflow-hidden">
+      <div class="px-6 py-4 border-b border-white/15 flex items-center justify-between gap-4">
+        <div class="flex items-center gap-2.5">
+          <i data-lucide="shield-alert" class="w-5 h-5 text-amber-300"></i>
+          <h2 id="warnings-modal-title" class="text-base sm:text-lg font-bold text-white">MET Malaysia 官方即時警報</h2>
+        </div>
+        <button id="warnings-modal-close" type="button" class="p-1.5 rounded-xl hover:bg-white/10 text-white/75 hover:text-white" aria-label="關閉警報視窗">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <!-- 警報分類分頁 -->
+      <div class="px-6 pt-3 flex items-center gap-2 border-b border-white/10">
+        <button id="modal-tab-weather" type="button" class="pb-2.5 px-2 text-xs sm:text-sm font-semibold text-white border-b-2 border-sky-400">氣象警報 (Weather)</button>
+        <button id="modal-tab-quake" type="button" class="pb-2.5 px-2 text-xs sm:text-sm font-medium text-white/65 hover:text-white border-b-2 border-transparent">地震監測 (Earthquake)</button>
+      </div>
+
+      <div id="warnings-modal-body" class="p-6 overflow-y-auto scroll-thin space-y-3.5 text-sm"></div>
+    </div>
+  </div>
+
+  <!-- ==================== 應用程式主邏輯 (模組化 JavaScript) ==================== -->
+  <script>
+    (() => {
+      'use strict';
+
+      /* =========================================================================
+         1. 常數設定與馬來西亞雙語城市字典（含中/英/馬來名與座標）
+      ========================================================================= */
+      const CONFIG = {
+        MET_FORECAST_URL: 'https://api.data.gov.my/weather/forecast/?sort=date',
+        MET_WARNING_URL: 'https://api.data.gov.my/weather/warning/',
+        MET_QUAKE_URL: 'https://api.data.gov.my/weather/warning/earthquake/?sort=-utcdatetime&limit=5',
+        OPEN_METEO_URL: 'https://api.open-meteo.com/v1/forecast',
+        OPEN_METEO_GEO_URL: 'https://geocoding-api.open-meteo.com/v1/search',
+        CACHE_TTL_MS: 15 * 60 * 1000,       // 15 分鐘快取（保護官方 4 次/分鐘速率限制）
+        AUTO_REFRESH_MS: 15 * 60 * 1000,    // 每 15 分鐘背景自動更新
+        MANUAL_COOLDOWN_MS: 16 * 1000,      // 手動重新整理冷卻 16 秒，避免觸發 HTTP 429
+        STORAGE_KEYS: {
+          FAVORITES: 'my_weather_favorites_v1',
+          UNIT: 'my_weather_unit_v1',
+          LAST_CITY: 'my_weather_last_city_v1',
+          MET_CACHE: 'my_weather_met_cache_v1',
+        },
+        DEFAULT_CITY_KEY: 'Kuala Lumpur',
+      };
+
+      // 馬來西亞主要城市與旅遊熱點雙語對照表（支援繁體/簡體中文與英文/馬來文搜尋）
+      const CURATED_CITIES = [
+        { name: 'Kuala Lumpur', zh: '吉隆坡', aliases: ['吉隆坡', 'kl', 'kuala lumpur', '隆市'], regionZh: '聯邦直轄區', regionEn: 'WP Kuala Lumpur', lat: 3.1390, lon: 101.6869, preferredId: 'Tn079' },
+        { name: 'George Town', zh: '喬治市 (檳城)', aliases: ['檳城', '槟城', '喬治市', '乔治市', 'penang', 'pulau pinang', 'georgetown', 'george town'], regionZh: '檳城州', regionEn: 'Pulau Pinang', lat: 5.4141, lon: 100.3288 },
+        { name: 'Johor Bahru', zh: '新山', aliases: ['新山', '柔佛新山', '柔佛', 'jb', 'johor bahru', 'johor baru'], regionZh: '柔佛州', regionEn: 'Johor', lat: 1.4927, lon: 103.7414 },
+        { name: 'Kota Kinabalu', zh: '亞庇 (沙巴)', aliases: ['亞庇', '亚庇', '哥打京那巴魯', '沙巴', 'kk', 'kota kinabalu', 'sabah'], regionZh: '沙巴州', regionEn: 'Sabah', lat: 5.9804, lon: 116.0735 },
+        { name: 'Kuching', zh: '古晉 (砂拉越)', aliases: ['古晉', '古晋', '砂拉越', '砂撈越', 'kuching', 'sarawak'], regionZh: '砂拉越州', regionEn: 'Sarawak', lat: 1.5533, lon: 110.3592 },
+        { name: 'Melaka', zh: '馬六甲', aliases: ['馬六甲', '马六甲', '麻六甲', 'melaka', 'malacca'], regionZh: '馬六甲州', regionEn: 'Melaka', lat: 2.1896, lon: 102.2501 },
+        { name: 'Ipoh', zh: '怡保', aliases: ['怡保', '霹靂', '霹雳', 'ipoh', 'perak'], regionZh: '霹靂州', regionEn: 'Perak', lat: 4.5975, lon: 101.0901 },
+        { name: 'Langkawi', zh: '蘭卡威 (浮羅交怡)', aliases: ['蘭卡威', '兰卡威', '浮羅交怡', '浮罗交怡', 'langkawi'], regionZh: '吉打州', regionEn: 'Kedah', lat: 6.3500, lon: 99.8000 },
+        { name: 'Putrajaya', zh: '布城', aliases: ['布城', '太子城', '布特拉再也', 'putrajaya'], regionZh: '聯邦直轄區', regionEn: 'WP Putrajaya', lat: 2.9264, lon: 101.6964 },
+        { name: 'Petaling Jaya', zh: '八打靈再也', aliases: ['八打靈再也', '八打灵再也', 'pj', 'petaling jaya'], regionZh: '雪蘭莪州', regionEn: 'Selangor', lat: 3.1073, lon: 101.6067 },
+        { name: 'Shah Alam', zh: '莎阿南', aliases: ['莎阿南', '沙亞南', '雪蘭莪', '雪兰莪', 'shah alam', 'selangor'], regionZh: '雪蘭莪州', regionEn: 'Selangor', lat: 3.0733, lon: 101.5185 },
+        { name: 'Klang', zh: '巴生', aliases: ['巴生', 'klang', 'kelang'], regionZh: '雪蘭莪州', regionEn: 'Selangor', lat: 3.0449, lon: 101.4456 },
+        { name: 'Subang Jaya', zh: '梳邦再也', aliases: ['梳邦再也', '梳邦', 'subang jaya', 'subang'], regionZh: '雪蘭莪州', regionEn: 'Selangor', lat: 3.0565, lon: 101.5851 },
+        { name: 'Seremban', zh: '芙蓉', aliases: ['芙蓉', '森美蘭', '森美兰', 'seremban', 'negeri sembilan'], regionZh: '森美蘭州', regionEn: 'Negeri Sembilan', lat: 2.7297, lon: 101.9381 },
+        { name: 'Port Dickson', zh: '波德申', aliases: ['波德申', 'port dickson', 'pd'], regionZh: '森美蘭州', regionEn: 'Negeri Sembilan', lat: 2.5225, lon: 101.7963 },
+        { name: 'Kuantan', zh: '關丹', aliases: ['關丹', '关丹', '彭亨', 'kuantan', 'pahang'], regionZh: '彭亨州', regionEn: 'Pahang', lat: 3.8077, lon: 103.3260 },
+        { name: 'Cameron Highlands', zh: '金馬崙高原', aliases: ['金馬崙', '金马仑', '金馬崙高原', 'cameron highlands', 'cameron'], regionZh: '彭亨州', regionEn: 'Pahang', lat: 4.4718, lon: 101.3767 },
+        { name: 'Genting Highlands', zh: '雲頂高原', aliases: ['雲頂', '云顶', '雲頂高原', 'genting', 'genting highlands'], regionZh: '彭亨州', regionEn: 'Pahang', lat: 3.4236, lon: 101.7932 },
+        { name: 'Kota Bharu', zh: '哥打峇魯', aliases: ['哥打峇魯', '哥打巴鲁', '吉蘭丹', '吉兰丹', 'kota bharu', 'kelantan'], regionZh: '吉蘭丹州', regionEn: 'Kelantan', lat: 6.1254, lon: 102.2381 },
+        { name: 'Kuala Terengganu', zh: '瓜拉登嘉樓', aliases: ['瓜拉登嘉樓', '瓜拉登嘉楼', '登嘉樓', '登嘉楼', '丁加奴', 'kuala terengganu', 'terengganu'], regionZh: '登嘉樓州', regionEn: 'Terengganu', lat: 5.3296, lon: 103.1370 },
+        { name: 'Alor Setar', zh: '亞羅士打', aliases: ['亞羅士打', '亚罗士打', '吉打', 'alor setar', 'kedah'], regionZh: '吉打州', regionEn: 'Kedah', lat: 6.1248, lon: 100.3678 },
+        { name: 'Kangar', zh: '加央', aliases: ['加央', '玻璃市', 'kangar', 'perlis'], regionZh: '玻璃市州', regionEn: 'Perlis', lat: 6.4414, lon: 100.1986 },
+        { name: 'Miri', zh: '美里', aliases: ['美里', 'miri'], regionZh: '砂拉越州', regionEn: 'Sarawak', lat: 4.3995, lon: 113.9914 },
+        { name: 'Sibu', zh: '詩巫', aliases: ['詩巫', '诗巫', 'sibu'], regionZh: '砂拉越州', regionEn: 'Sarawak', lat: 2.2873, lon: 111.8305 },
+        { name: 'Bintulu', zh: '民都魯', aliases: ['民都魯', '民都鲁', 'bintulu'], regionZh: '砂拉越州', regionEn: 'Sarawak', lat: 3.1713, lon: 113.0419 },
+        { name: 'Sandakan', zh: '山打根', aliases: ['山打根', 'sandakan'], regionZh: '沙巴州', regionEn: 'Sabah', lat: 5.8402, lon: 118.1179 },
+        { name: 'Tawau', zh: '斗湖', aliases: ['斗湖', 'tawau'], regionZh: '沙巴州', regionEn: 'Sabah', lat: 4.2447, lon: 117.8912 },
+        { name: 'Semporna', zh: '仙本那', aliases: ['仙本那', 'semporna'], regionZh: '沙巴州', regionEn: 'Sabah', lat: 4.4818, lon: 118.6112 },
+        { name: 'Labuan', zh: '納閩', aliases: ['納閩', '纳闽', 'labuan'], regionZh: '聯邦直轄區', regionEn: 'WP Labuan', lat: 5.2831, lon: 115.2308 },
+        { name: 'Taiping', zh: '太平', aliases: ['太平', 'taiping'], regionZh: '霹靂州', regionEn: 'Perak', lat: 4.8519, lon: 100.7416 },
+        { name: 'Butterworth', zh: '北海', aliases: ['北海', 'butterworth'], regionZh: '檳城州', regionEn: 'Pulau Pinang', lat: 5.3991, lon: 100.3638 },
+        { name: 'Sungai Petani', zh: '雙溪大年', aliases: ['雙溪大年', '双溪大年', 'sungai petani'], regionZh: '吉打州', regionEn: 'Kedah', lat: 5.6470, lon: 100.4877 },
+        { name: 'Batu Pahat', zh: '峇株巴轄', aliases: ['峇株巴轄', '峇株巴辖', 'batu pahat'], regionZh: '柔佛州', regionEn: 'Johor', lat: 1.8548, lon: 102.9325 },
+        { name: 'Muar', zh: '麻坡', aliases: ['麻坡', 'muar'], regionZh: '柔佛州', regionEn: 'Johor', lat: 2.0442, lon: 102.5689 },
+        { name: 'Kluang', zh: '居鑾', aliases: ['居鑾', '居銮', 'kluang'], regionZh: '柔佛州', regionEn: 'Johor', lat: 2.0301, lon: 103.3185 },
+        { name: 'Sepang', zh: '雪邦', aliases: ['雪邦', 'klia', 'sepang'], regionZh: '雪蘭莪州', regionEn: 'Selangor', lat: 2.6900, lon: 101.7497 },
+      ];
+
+      // 地點分類代碼中文對照（來自 data.gov.my Weather API 規格）
+      const LOCATION_TYPE_MAP = {
+        Tn: '市鎮',
+        Ds: '縣區',
+        St: '州屬',
+        Dv: '省區',
+        Rc: '休閒區',
+      };
+
+      // MET Malaysia 馬來文天氣預報詞彙 -> 繁體中文、嚴重度與圖示類型對照表
+      const BM_FORECAST_MAP = {
+        'berjerebu': { zh: '煙霞', type: 'haze', rainProb: 10 },
+        'tiada hujan': { zh: '晴朗無雨', type: 'clear', rainProb: 10 },
+        'hujan': { zh: '有雨', type: 'rain', rainProb: 75 },
+        'hujan menyeluruh': { zh: '廣泛地區有雨', type: 'rain', rainProb: 85 },
+        'hujan di kebanyakan tempat': { zh: '多處有雨', type: 'rain', rainProb: 75 },
+        'hujan di beberapa tempat': { zh: '局部地區有雨', type: 'rain', rainProb: 60 },
+        'hujan di satu dua tempat': { zh: '零星陣雨', type: 'light-rain', rainProb: 40 },
+        'hujan di satu dua tempat di kawasan pantai': { zh: '沿岸零星陣雨', type: 'light-rain', rainProb: 40 },
+        'hujan di satu dua tempat di kawasan pedalaman': { zh: '內陸零星陣雨', type: 'light-rain', rainProb: 40 },
+        'ribut petir': { zh: '雷暴', type: 'storm', rainProb: 90 },
+        'ribut petir menyeluruh': { zh: '廣泛地區雷暴', type: 'storm', rainProb: 95 },
+        'ribut petir di kebanyakan tempat': { zh: '多處雷暴', type: 'storm', rainProb: 85 },
+        'ribut petir di beberapa tempat': { zh: '局部地區雷暴', type: 'storm', rainProb: 75 },
+        'ribut petir di beberapa tempat di kawasan pantai': { zh: '沿岸局部雷暴', type: 'storm', rainProb: 75 },
+        'ribut petir di beberapa tempat di kawasan pedalaman': { zh: '內陸局部雷暴', type: 'storm', rainProb: 75 },
+        'ribut petir di satu dua tempat': { zh: '零星雷暴', type: 'storm', rainProb: 55 },
+        'ribut petir di satu dua tempat di kawasan pantai': { zh: '沿岸零星雷暴', type: 'storm', rainProb: 55 },
+        'ribut petir di satu dua tempat di kawasan pedalaman': { zh: '內陸零星雷暴', type: 'storm', rainProb: 55 },
+      };
+
+      const BM_WHEN_MAP = {
+        'pagi': '上午',
+        'petang': '下午',
+        'malam': '夜間',
+        'pagi dan petang': '上午及下午',
+        'pagi dan malam': '上午及夜間',
+        'petang dan malam': '下午及夜間',
+        'sepanjang hari': '全天',
+      };
+
+      // Open-Meteo WMO 天氣代碼翻譯表
+      const WMO_CODE_MAP = {
+        0: { zh: '晴朗無雲', type: 'clear' },
+        1: { zh: '大致晴朗', type: 'clear' },
+        2: { zh: '局部多雲', type: 'partly-cloudy' },
+        3: { zh: '多雲陰天', type: 'cloudy' },
+        45: { zh: '有霧或煙霞', type: 'haze' },
+        48: { zh: '濃霧', type: 'haze' },
+        51: { zh: '微毛毛雨', type: 'light-rain' },
+        53: { zh: '毛毛雨', type: 'light-rain' },
+        55: { zh: '密毛毛雨', type: 'rain' },
+        61: { zh: '小雨', type: 'light-rain' },
+        63: { zh: '中雨', type: 'rain' },
+        65: { zh: '大雨', type: 'rain' },
+        80: { zh: '零星陣雨', type: 'light-rain' },
+        81: { zh: '局部陣雨', type: 'rain' },
+        82: { zh: '強陣雨', type: 'rain' },
+        95: { zh: '雷暴', type: 'storm' },
+        96: { zh: '雷暴伴陣雨', type: 'storm' },
+        99: { zh: '強烈雷暴', type: 'storm' },
+      };
+
+      /* =========================================================================
+         2. 全域應用程式狀態 (AppState)
+      ========================================================================= */
+      const state = {
+        unit: localStorage.getItem(CONFIG.STORAGE_KEYS.UNIT) || 'C',
+        favorites: [],
+        currentCity: null,
+        metForecastByName: new Map(),   // key: lowercase location_name -> array of location groups
+        metAllLocations: [],            // 供搜尋使用的完整地點清單
+        metWarnings: [],                // MET Malaysia 氣象警報清單
+        metQuakes: null,                // MET Malaysia 地震清單（點擊分頁時懶載入）
+        hourlyViewMode: 'chart',        // 'chart' | 'cards'
+        lastMetFetchAt: 0,
+        lastManualRefreshAt: 0,
+        hourlyChartInstance: null,
+        currentRenderPayload: null,     // 保留目前渲染資料供 °C/°F 即時重繪
+        searchFocusIndex: -1,
+        currentSearchMatches: [],
+      };
+
+      /* =========================================================================
+         3. 工具函式庫 (單位轉換、時間格式化、馬來文解析、SVG 天氣圖示)
+      ========================================================================= */
+      const Utils = {
+        // 溫度轉換：內部統一以攝氏 (°C) 計算，呈現時依 state.unit 轉換
+        formatTemp(celsius, withUnit = false) {
+          if (celsius === null || celsius === undefined || Number.isNaN(Number(celsius))) return '--°';
+          const c = Number(celsius);
+          const val = state.unit === 'F' ? Math.round((c * 9) / 5 + 32) : Math.round(c);
+          return withUnit ? `${val}°${state.unit}` : `${val}°`;
+        },
+
+        convertTempNum(celsius) {
+          const c = Number(celsius);
+          return state.unit === 'F' ? Number(((c * 9) / 5 + 32).toFixed(1)) : Number(c.toFixed(1));
+        },
+
+        // 取得目前馬來西亞時間 (MYT, UTC+8)
+        getMYTNow() {
+          const now = new Date();
+          const parts = new Intl.DateTimeFormat('en-CA', {
+            timeZone: 'Asia/Kuala_Lumpur',
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+            hour12: false,
+          }).formatToParts(now);
+
+          const get = (t) => parts.find((p) => p.type === t)?.value || '00';
+          const hourNum = Number(get('hour')) % 24;
+          return {
+            dateStr: `${get('year')}-${get('month')}-${get('day')}`,
+            timeStr: `${String(hourNum).padStart(2, '0')}:${get('minute')}:${get('second')}`,
+            hour: hourNum,
+            minute: Number(get('minute')),
+            isoMYT: `${get('year')}-${get('month')}-${get('day')}T${String(hourNum).padStart(2, '0')}:${get('minute')}:${get('second')}+08:00`,
+          };
+        },
+
+        // 格式化日期為中文星期幾
+        formatDayLabel(dateStr, index) {
+          if (index === 0) return { primary: '今天', sub: dateStr.slice(5).replace('-', '/') };
+          if (index === 1) return { primary: '明天', sub: dateStr.slice(5).replace('-', '/') };
+          const d = new Date(`${dateStr}T12:00:00+08:00`);
+          const weekdays = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'];
+          return {
+            primary: weekdays[d.getDay()],
+            sub: `${d.getMonth() + 1}/${d.getDate()}`,
+          };
+        },
+
+        // 解析 MET Malaysia 馬來文預報字串（大小寫不敏感，支援未知詞彙關鍵字回退）
+        translateBMForecast(rawText) {
+          const text = (rawText || '').trim();
+          if (!text) return { zh: '多雲', bm: 'Tiada data', type: 'partly-cloudy', rainProb: 20 };
+          const key = text.toLowerCase();
+          if (BM_FORECAST_MAP[key]) {
+            return { ...BM_FORECAST_MAP[key], bm: text };
+          }
+          // 關鍵字回退處理 API 可能出現的額外馬來文變化詞
+          if (key.includes('ribut petir')) return { zh: '雷暴', bm: text, type: 'storm', rainProb: 80 };
+          if (key.includes('hujan lebat')) return { zh: '大雨', bm: text, type: 'rain', rainProb: 85 };
+          if (key.includes('tiada hujan')) return { zh: '晴朗無雨', bm: text, type: 'clear', rainProb: 10 };
+          if (key.includes('hujan')) return { zh: '局部有雨', bm: text, type: 'rain', rainProb: 65 };
+          if (key.includes('jerebu')) return { zh: '煙霞', bm: text, type: 'haze', rainProb: 15 };
+          if (key.includes('mendung') || key.includes('berawan')) return { zh: '多雲', bm: text, type: 'cloudy', rainProb: 25 };
+          return { zh: text, bm: text, type: 'partly-cloudy', rainProb: 25 };
+        },
+
+        translateBMWhen(rawWhen) {
+          const key = (rawWhen || '').trim().toLowerCase();
+          return BM_WHEN_MAP[key] || rawWhen || '';
+        },
+
+        translateWMO(code) {
+          return WMO_CODE_MAP[code] || { zh: '局部多雲', type: 'partly-cloudy' };
+        },
+
+        // 角度轉中文方位
+        degToCompass(deg) {
+          if (deg === null || deg === undefined || Number.isNaN(Number(deg))) return '微風';
+          const dirs = ['北風 (N)', '東北風 (NE)', '東風 (E)', '東南風 (SE)', '南風 (S)', '西南風 (SW)', '西風 (W)', '西北風 (NW)'];
+          return dirs[Math.round(((deg % 360) / 45)) % 8];
+        },
+
+        // UV 指數分級與建議
+        getUVInfo(uv) {
+          const val = Number(uv || 0);
+          if (val < 3) return { label: '低量級', color: 'bg-emerald-400/25 text-emerald-200', pct: Math.max(8, (val / 11) * 100) };
+          if (val < 6) return { label: '中量級', color: 'bg-yellow-400/25 text-yellow-200', pct: (val / 11) * 100 };
+          if (val < 8) return { label: '高量級', color: 'bg-orange-400/25 text-orange-200', pct: (val / 11) * 100 };
+          if (val < 11) return { label: '過量級', color: 'bg-rose-500/30 text-rose-200', pct: (val / 11) * 100 };
+          return { label: '危險級', color: 'bg-fuchsia-500/30 text-fuchsia-200', pct: 100 };
+        },
+
+        getHumidityDesc(h) {
+          if (h >= 85) return '空氣潮濕悶熱';
+          if (h >= 70) return '典型熱帶偏濕';
+          if (h >= 50) return '體感相對舒適';
+          return '空氣偏乾燥';
+        },
+
+        getPressureDesc(p) {
+          if (p < 1006) return '低壓活躍，留意降雨';
+          if (p <= 1015) return '氣壓正常穩定';
+          return '高壓系統影響';
+        },
+
+        getVisibilityDesc(km) {
+          if (km >= 10) return '視野清晰良好';
+          if (km >= 5) return '能見度中等';
+          return '視野偏低，注意行車';
+        },
+
+        // HTML 安全轉義（防範 XSS）
+        escapeHtml(str) {
+          return String(str ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+        },
+
+        // 精製內嵌多色 SVG 天氣圖示（不依賴外部圖片）
+        getWeatherSVG(type, isDay = true, sizeClass = 'w-10 h-10') {
+          const night = !isDay;
+          switch (type) {
+            case 'clear':
+              return night
+                ? `<svg viewBox="0 0 64 64" class="${sizeClass}" fill="none"><defs><linearGradient id="m1" x1="18" y1="12" x2="48" y2="50" gradientUnits="userSpaceOnUse"><stop stop-color="#FEF08A"/><stop offset="1" stop-color="#F59E0B"/></linearGradient></defs><path d="M44.5 39.2A17.5 17.5 0 0 1 24.8 19.5a17.6 17.6 0 0 1 2.2-8.5 19 19 0 1 0 26 26 17.6 17.6 0 0 1-8.5 2.2Z" fill="url(#m1)"/><circle cx="46" cy="18" r="2" fill="#FEF9C3"/><circle cx="52" cy="25" r="1.4" fill="#FEF9C3" opacity="0.8"/></svg>`
+                : `<svg viewBox="0 0 64 64" class="${sizeClass}" fill="none"><defs><radialGradient id="s1" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(28 28) rotate(45) scale(20)"><stop stop-color="#FEF08A"/><stop offset="1" stop-color="#F59E0B"/></radialGradient></defs><circle cx="32" cy="32" r="14" fill="url(#s1)"/><g stroke="#FDE047" stroke-width="3" stroke-linecap="round"><path d="M32 8v5M32 51v5M8 32h5M51 32h5M15 15l3.6 3.6M45.4 45.4 49 49M49 15l-3.6 3.6M18.6 45.4 15 49"/></g></svg>`;
+            case 'partly-cloudy':
+              return night
+                ? `<svg viewBox="0 0 64 64" class="${sizeClass}" fill="none"><path d="M44 26.5A11 11 0 0 1 32.5 15a11 11 0 0 1 1.4-5.3 12 12 0 1 0 15.8 15.8 11 11 0 0 1-5.7 1Z" fill="#FDE047"/><path d="M18 48h28a9 9 0 0 0 1.4-17.88A12.5 12.5 0 0 0 23 27.6 10.5 10.5 0 0 0 18 48Z" fill="#F1F5F9" fill-opacity="0.95"/></svg>`
+                : `<svg viewBox="0 0 64 64" class="${sizeClass}" fill="none"><circle cx="24" cy="24" r="10" fill="#FACC15"/><g stroke="#FDE047" stroke-width="2.6" stroke-linecap="round"><path d="M24 8v3M10 24h3M14 14l2.2 2.2M34 14l-2.2 2.2"/></g><path d="M19 48h27a9 9 0 0 0 1.3-17.9A12.5 12.5 0 0 0 23 27.6 10.4 10.4 0 0 0 19 48Z" fill="#FFFFFF" fill-opacity="0.96"/></svg>`;
+            case 'cloudy':
+              return `<svg viewBox="0 0 64 64" class="${sizeClass}" fill="none"><path d="M22 39h26a8 8 0 0 0 1-15.9A10.5 10.5 0 0 0 28.5 21 9 9 0 0 0 22 39Z" fill="#CBD5E1" fill-opacity="0.8"/><path d="M15 48h30a9.5 9.5 0 0 0 1.4-18.9A13 13 0 0 0 21 26.5 10.8 10.8 0 0 0 15 48Z" fill="#F8FAFC" fill-opacity="0.96"/></svg>`;
+            case 'light-rain':
+              return `<svg viewBox="0 0 64 64" class="${sizeClass}" fill="none"><path d="M16 40h30a9 9 0 0 0 1.3-17.9A12.5 12.5 0 0 0 22 19.6 10.4 10.4 0 0 0 16 40Z" fill="#F1F5F9"/><g stroke="#7DD3FC" stroke-width="3" stroke-linecap="round"><path d="M24 46l-2.5 7"/><path d="M35 46l-2.5 7"/><path d="M45 46l-2.5 7"/></g></svg>`;
+            case 'rain':
+              return `<svg viewBox="0 0 64 64" class="${sizeClass}" fill="none"><path d="M16 39h30a9 9 0 0 0 1.3-17.9A12.5 12.5 0 0 0 22 18.6 10.4 10.4 0 0 0 16 39Z" fill="#E2E8F0"/><g stroke="#38BDF8" stroke-width="3.2" stroke-linecap="round"><path d="M21 44l-3 9"/><path d="M30 44l-3 11"/><path d="M39 44l-3 9"/><path d="M47 44l-3 11"/></g></svg>`;
+            case 'storm':
+              return `<svg viewBox="0 0 64 64" class="${sizeClass}" fill="none"><path d="M15 38h32a9 9 0 0 0 1.2-17.9A12.5 12.5 0 0 0 22 17.5 10.4 10.4 0 0 0 15 38Z" fill="#CBD5E1"/><path d="M33 36l-6 12h6l-3 11 11-15h-6l4-8h-6Z" fill="#FACC15"/><g stroke="#38BDF8" stroke-width="2.8" stroke-linecap="round"><path d="M21 43l-2.5 7"/><path d="M45 43l-2.5 7"/></g></svg>`;
+            case 'haze':
+              return `<svg viewBox="0 0 64 64" class="${sizeClass}" fill="none"><circle cx="32" cy="24" r="10" fill="#FCD34D" fill-opacity="0.85"/><g stroke="#FEF3C7" stroke-width="3.2" stroke-linecap="round" stroke-opacity="0.85"><path d="M12 37h40"/><path d="M17 44h30"/><path d="M14 51h36"/></g></svg>`;
+            default:
+              return `<svg viewBox="0 0 64 64" class="${sizeClass}" fill="none"><path d="M16 44h30a9 9 0 0 0 1.3-17.9A12.5 12.5 0 0 0 22 23.6 10.4 10.4 0 0 0 16 44Z" fill="#FFFFFF"/></svg>`;
+          }
+        },
+      };
+
+      /* =========================================================================
+         4. 動態背景與 CSS 粒子特效控制器 (AtmosphereEngine)
+      ========================================================================= */
+      const AtmosphereEngine = {
+        currentTheme: '',
+
+        apply(weatherType, isDay) {
+          let theme = 'clear-day';
+          if (weatherType === 'storm') theme = 'storm';
+          else if (weatherType === 'haze') theme = isDay ? 'haze' : 'clear-night';
+          else if (weatherType === 'rain' || weatherType === 'light-rain') theme = isDay ? 'rain-day' : 'rain-night';
+          else if (weatherType === 'cloudy' || weatherType === 'partly-cloudy') theme = isDay ? 'cloudy-day' : 'clear-night';
+          else theme = isDay ? 'clear-day' : 'clear-night';
+
+          if (this.currentTheme === theme) return;
+          this.currentTheme = theme;
+          document.body.setAttribute('data-theme', theme);
+          this.renderParticles(theme);
+        },
+
+        renderParticles(theme) {
+          const fx = document.getElementById('weather-fx');
+          fx.innerHTML = '';
+          const frag = document.createDocumentFragment();
+
+          if (theme === 'clear-day') {
+            const glow = document.createElement('div');
+            glow.className = 'sun-glow';
+            const ring = document.createElement('div');
+            ring.className = 'sun-ring';
+            frag.append(glow, ring);
+            this.addClouds(frag, 3, 0.5);
+          } else if (theme === 'cloudy-day') {
+            this.addClouds(frag, 6, 0.85);
+          } else if (theme === 'rain-day') {
+            this.addClouds(frag, 4, 0.6);
+            this.addRain(frag, 42);
+          } else if (theme === 'storm') {
+            this.addRain(frag, 64);
+            const bolt = document.createElement('div');
+            bolt.className = 'lightning-veil';
+            frag.appendChild(bolt);
+          } else if (theme === 'haze') {
+            for (let i = 0; i < 3; i++) {
+              const band = document.createElement('div');
+              band.className = 'haze-band';
+              band.style.top = `${15 + i * 28}%`;
+              band.style.animationDelay = `${i * 3.5}s`;
+              frag.appendChild(band);
+            }
+          } else if (theme === 'clear-night' || theme === 'rain-night') {
+            this.addStars(frag, theme === 'clear-night' ? 58 : 26);
+            if (theme === 'rain-night') this.addRain(frag, 38);
+          }
+
+          fx.appendChild(frag);
+        },
+
+        addClouds(frag, count, opacityScale) {
+          for (let i = 0; i < count; i++) {
+            const c = document.createElement('div');
+            c.className = 'cloud-wisp';
+            const w = 240 + Math.random() * 280;
+            c.style.width = `${w}px`;
+            c.style.height = `${w * 0.36}px`;
+            c.style.top = `${6 + Math.random() * 48}%`;
+            c.style.left = `${-20 + Math.random() * 100}%`;
+            c.style.opacity = String((0.45 + Math.random() * 0.45) * opacityScale);
+            c.style.animationDuration = `${38 + Math.random() * 42}s`;
+            c.style.animationDelay = `${-Math.random() * 45}s`;
+            frag.appendChild(c);
+          }
+        },
+
+        addRain(frag, count) {
+          for (let i = 0; i < count; i++) {
+            const drop = document.createElement('div');
+            drop.className = 'raindrop';
+            drop.style.left = `${Math.random() * 110}%`;
+            drop.style.height = `${36 + Math.random() * 54}px`;
+            drop.style.animationDuration = `${0.65 + Math.random() * 0.7}s`;
+            drop.style.animationDelay = `${-Math.random() * 2}s`;
+            drop.style.opacity = String(0.35 + Math.random() * 0.45);
+            frag.appendChild(drop);
+          }
+        },
+
+        addStars(frag, count) {
+          for (let i = 0; i < count; i++) {
+            const s = document.createElement('div');
+            s.className = 'star';
+            const size = 1.5 + Math.random() * 2.2;
+            s.style.width = `${size}px`;
+            s.style.height = `${size}px`;
+            s.style.top = `${Math.random() * 68}%`;
+            s.style.left = `${Math.random() * 100}%`;
+            s.style.animationDuration = `${2.4 + Math.random() * 4}s`;
+            s.style.animationDelay = `${-Math.random() * 5}s`;
+            frag.appendChild(s);
+          }
+        },
+      };
+
+      /* =========================================================================
+         5. API 資料存取服務（整合 MET Malaysia data.gov.my + Open-Meteo）
+      ========================================================================= */
+      const ApiService = {
+        async fetchJsonWithTimeout(url, timeoutMs = 15000) {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), timeoutMs);
+          try {
+            const res = await fetch(url, { signal: controller.signal, cache: 'no-store' });
+            if (res.status === 429) {
+              const body = await res.text().catch(() => '');
+              const match = body.match(/available in (\d+) seconds/i);
+              const waitSec = match ? Number(match[1]) : 30;
+              const err = new Error(`RATE_LIMIT:${waitSec}`);
+              err.code = 429;
+              err.waitSec = waitSec;
+              throw err;
+            }
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            return await res.json();
+          } finally {
+            clearTimeout(timer);
+          }
+        },
+
+        // 一次抓回 MET Malaysia 完整 7 天預報與即時警報（共 2 次請求，嚴格遵守 4 次/分鐘限制）
+        async loadMetMalaysiaBundle(force = false) {
+          // 1) 檢查 localStorage 快取
+          if (!force) {
+            try {
+              const cachedRaw = localStorage.getItem(CONFIG.STORAGE_KEYS.MET_CACHE);
+              if (cachedRaw) {
+                const cached = JSON.parse(cachedRaw);
+                if (cached?.timestamp && Date.now() - cached.timestamp < CONFIG.CACHE_TTL_MS && Array.isArray(cached.forecasts) && cached.forecasts.length > 0) {
+                  this.indexMetForecasts(cached.forecasts);
+                  state.metWarnings = Array.isArray(cached.warnings) ? cached.warnings : [];
+                  state.lastMetFetchAt = cached.timestamp;
+                  return { fromCache: true };
+                }
+              }
+            } catch (_) {
+              // 忽略損壞的快取
+            }
+          }
+
+          // 2) 並發呼叫官方預報與官方警報兩支端點
+          const [forecastsRes, warningsRes] = await Promise.allSettled([
+            this.fetchJsonWithTimeout(CONFIG.MET_FORECAST_URL, 20000),
+            this.fetchJsonWithTimeout(CONFIG.MET_WARNING_URL, 15000),
+          ]);
+
+          if (forecastsRes.status !== 'fulfilled' || !Array.isArray(forecastsRes.value) || forecastsRes.value.length === 0) {
+            const reason = forecastsRes.reason || new Error('無法取得 MET Malaysia 官方預報');
+            throw reason;
+          }
+
+          const forecasts = forecastsRes.value;
+          const warnings = warningsRes.status === 'fulfilled' && Array.isArray(warningsRes.value) ? warningsRes.value : [];
+
+          this.indexMetForecasts(forecasts);
+          state.metWarnings = warnings;
+          state.lastMetFetchAt = Date.now();
+
+          // 寫入快取（若超過配額則靜默忽略）
+          try {
+            localStorage.setItem(
+              CONFIG.STORAGE_KEYS.MET_CACHE,
+              JSON.stringify({ timestamp: state.lastMetFetchAt, forecasts, warnings })
+            );
+          } catch (_) {}
+
+          return { fromCache: false };
+        },
+
+        // 建立高效的地點索引，並與中文城市對照表融合
+        indexMetForecasts(rows) {
+          const byId = new Map();
+          for (const row of rows) {
+            const loc = row?.location;
+            if (!loc?.location_id || !loc?.location_name) continue;
+            if (!byId.has(loc.location_id)) {
+              byId.set(loc.location_id, {
+                id: loc.location_id,
+                name: loc.location_name,
+                prefix: loc.location_id.slice(0, 2),
+                days: [],
+              });
+            }
+            byId.get(loc.location_id).days.push(row);
+          }
+
+          // 依日期升冪排序每一地點的 7 天預報
+          const byName = new Map();
+          const allLocs = [];
+          for (const group of byId.values()) {
+            group.days.sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+            const key = group.name.toLowerCase();
+            if (!byName.has(key)) byName.set(key, []);
+            byName.get(key).push(group);
+
+            const curated = CURATED_CITIES.find((c) => c.name.toLowerCase() === key);
+            allLocs.push({
+              id: group.id,
+              name: group.name,
+              prefix: group.prefix,
+              typeLabel: LOCATION_TYPE_MAP[group.prefix] || '地區',
+              zh: curated ? curated.zh : group.name,
+              regionZh: curated ? curated.regionZh : (LOCATION_TYPE_MAP[group.prefix] || '馬來西亞'),
+              regionEn: curated ? curated.regionEn : 'Malaysia',
+              lat: curated ? curated.lat : null,
+              lon: curated ? curated.lon : null,
+              aliases: curated ? curated.aliases : [group.name.toLowerCase()],
+              days: group.days,
+            });
+          }
+
+          // 優先排序：市鎮 (Tn) > 縣區 (Ds) > 休閒區 (Rc) > 州屬 (St) > 省區 (Dv)
+          const priority = { Tn: 1, Ds: 2, Rc: 3, St: 4, Dv: 5 };
+          for (const list of byName.values()) {
+            list.sort((a, b) => (priority[a.prefix] || 9) - (priority[b.prefix] || 9));
+          }
+
+          state.metForecastByName = byName;
+          state.metAllLocations = allLocs;
+        },
+
+        // 取得 Open-Meteo 即時氣象與 24 小時逐時資料（免費免 API Key）
+        async fetchOpenMeteo(lat, lon) {
+          const params = new URLSearchParams({
+            latitude: String(lat),
+            longitude: String(lon),
+            current: 'temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,surface_pressure,wind_speed_10m,wind_direction_10m',
+            hourly: 'temperature_2m,precipitation_probability,weather_code,uv_index,visibility,is_day',
+            daily: 'uv_index_max,precipitation_probability_max,sunrise,sunset,temperature_2m_max,temperature_2m_min',
+            timezone: 'Asia/Kuala_Lumpur',
+            forecast_days: '7',
+          });
+          return await this.fetchJsonWithTimeout(`${CONFIG.OPEN_METEO_URL}?${params.toString()}`, 12000);
+        },
+
+        // 若搜尋到非內建清單的馬來西亞小鎮，透過 Open-Meteo Geocoding 自動查詢精準座標
+        async geocodeMalaysiaCity(cityName) {
+          const url = `${CONFIG.OPEN_METEO_GEO_URL}?name=${encodeURIComponent(cityName)}&count=3&language=en&format=json`;
+          const data = await this.fetchJsonWithTimeout(url, 8000);
+          const results = data?.results || [];
+          const myMatch = results.find((r) => r.country_code === 'MY') || results[0];
+          if (!myMatch) return null;
+          return { lat: myMatch.latitude, lon: myMatch.longitude, regionEn: myMatch.admin1 || 'Malaysia' };
+        },
+
+        // 懶載入 MET Malaysia 官方地震警報
+        async fetchEarthquakes() {
+          if (state.metQuakes) return state.metQuakes;
+          const data = await this.fetchJsonWithTimeout(CONFIG.MET_QUAKE_URL, 12000);
+          state.metQuakes = Array.isArray(data) ? data : [];
+          return state.metQuakes;
+        },
+
+        // 找出特定城市對應的 MET Malaysia 7 天預報群組
+        resolveMetGroup(cityObj) {
+          const exactKey = (cityObj.name || '').toLowerCase();
+          if (cityObj.id) {
+            const byExactId = state.metAllLocations.find((l) => l.id === cityObj.id);
+            if (byExactId) return byExactId;
+          }
+          const exactMatches = state.metForecastByName.get(exactKey);
+          if (exactMatches && exactMatches.length > 0) {
+            if (cityObj.preferredId) {
+              const pref = exactMatches.find((m) => m.id === cityObj.preferredId);
+              if (pref) return pref;
+            }
+            return exactMatches[0];
+          }
+          // 模糊比對（例如 George Town 在 MET 資料中可能名為 Georgetown 或 Pulau Pinang）
+          const clean = exactKey.replace(/\s+/g, '');
+          for (const [k, list] of state.metForecastByName.entries()) {
+            if (k.replace(/\s+/g, '') === clean || k.includes(exactKey) || exactKey.includes(k)) {
+              return list[0];
+            }
+          }
+          // 最後以州屬名稱回退（確保如雲頂/仙本那等景點也能匹配所屬州/縣官方預報）
+          if (cityObj.regionEn) {
+            const regionKey = cityObj.regionEn.replace(/^WP\s+/i, '').toLowerCase();
+            const regMatches = state.metForecastByName.get(regionKey);
+            if (regMatches && regMatches.length > 0) return regMatches[0];
+          }
+          return null;
+        },
+
+        // 篩選目前生效中的 MET Malaysia 官方氣象警報（以 MYT UTC+8 判斷）
+        getActiveWarnings() {
+          const nowMs = Date.now();
+          return (state.metWarnings || []).filter((w) => {
+            if (!w.valid_from || !w.valid_to) return false;
+            const fromMs = Date.parse(`${w.valid_from}+08:00`);
+            const toMs = Date.parse(`${w.valid_to}+08:00`);
+            return !Number.isNaN(fromMs) && !Number.isNaN(toMs) && nowMs >= fromMs && nowMs <= toMs;
+          });
+        },
+      };
+
+      /* =========================================================================
+         6. 資料融合引擎（合併 MET 官方預報 + Open-Meteo 即時逐時，並具離線推算回退）
+      ========================================================================= */
+      const WeatherComposer = {
+        compose(cityInfo, metGroup, openMeteo) {
+          const myt = Utils.getMYTNow();
+          const metDays = metGroup?.days || [];
+          const todayMet = metDays.find((d) => d.date === myt.dateStr) || metDays[0] || null;
+
+          const hasLive = Boolean(openMeteo?.current);
+          const isDay = hasLive
+            ? openMeteo.current.is_day === 1
+            : (myt.hour >= 7 && myt.hour < 19);
+
+          // 決定即時氣象狀態：優先以 MET 今日對應時段描述為官方依據，搭配 Open-Meteo 即時狀態
+          const periodRaw = myt.hour < 12
+            ? todayMet?.morning_forecast
+            : myt.hour < 18
+              ? todayMet?.afternoon_forecast
+              : todayMet?.night_forecast;
+
+          const metNow = Utils.translateBMForecast(periodRaw || todayMet?.summary_forecast || '');
+          const metSummary = Utils.translateBMForecast(todayMet?.summary_forecast || periodRaw || '');
+          const wmoNow = hasLive ? Utils.translateWMO(openMeteo.current.weather_code) : null;
+
+          // 今日最高/最低溫：優先採用 MET Malaysia 官方預測
+          const highC = todayMet?.max_temp ?? openMeteo?.daily?.temperature_2m_max?.[0] ?? 32;
+          const lowC = todayMet?.min_temp ?? openMeteo?.daily?.temperature_2m_min?.[0] ?? 24;
+
+          // 目前溫度與體感溫度
+          const estTempC = this.estimateDiurnalTemp(lowC, highC, myt.hour);
+          const currentTempC = hasLive ? openMeteo.current.temperature_2m : estTempC;
+          const feelsLikeC = hasLive ? openMeteo.current.apparent_temperature : (estTempC + 2.5);
+
+          // 決定主天氣圖示與背景主題（若即時感測下雨/雷暴或官方預測雷暴則優先反映）
+          const visualType = (wmoNow && (wmoNow.type === 'storm' || wmoNow.type === 'rain'))
+            ? wmoNow.type
+            : (metNow.type !== 'clear' ? metNow.type : (wmoNow?.type || metNow.type));
+
+          // 組合 24 小時逐時資料
+          const hourly = this.buildHourly24(openMeteo, todayMet, lowC, highC, myt);
+
+          // 當前小時對應的 UV 與能見度（Open-Meteo 能見度單位為公尺，需除以 1000）
+          const currentHourSlot = hourly[0] || {};
+          const uvNow = hasLive
+            ? (currentHourSlot.uv ?? openMeteo?.daily?.uv_index_max?.[0] ?? 0)
+            : (isDay ? 7.5 : 0);
+          const visibilityKm = hasLive && currentHourSlot.visibilityM != null
+            ? Number((currentHourSlot.visibilityM / 1000).toFixed(1))
+            : (visualType === 'haze' ? 4.5 : visualType === 'storm' ? 6.0 : 12.0);
+
+          // 組合 7 天預報清單
+          const forecast7 = this.build7DayList(metDays, openMeteo);
+
+          return {
+            city: {
+              ...cityInfo,
+              id: metGroup?.id || cityInfo.id || 'MY',
+              typeLabel: LOCATION_TYPE_MAP[(metGroup?.id || '').slice(0, 2)] || cityInfo.typeLabel || '城市',
+            },
+            isDay,
+            visualType,
+            hasLive,
+            hasMet: Boolean(todayMet),
+            current: {
+              tempC: currentTempC,
+              feelsLikeC,
+              highC,
+              lowC,
+              conditionZh: todayMet ? metNow.zh : (wmoNow?.zh || '局部多雲'),
+              conditionBm: todayMet ? `${metNow.bm} · 官方全天摘要：${metSummary.zh}` : 'Open-Meteo 即時感測資料',
+              summaryWhenZh: todayMet?.summary_when ? `主要時段：${Utils.translateBMWhen(todayMet.summary_when)}` : '',
+              humidity: hasLive ? openMeteo.current.relative_humidity_2m : 78,
+              windSpeed: hasLive ? Math.round(openMeteo.current.wind_speed_10m) : 11,
+              windDir: hasLive ? Utils.degToCompass(openMeteo.current.wind_direction_10m) : '西南風 (SW)',
+              pressure: hasLive ? Math.round(openMeteo.current.surface_pressure) : 1010,
+              uv: Number(uvNow.toFixed(1)),
+              visibilityKm,
+              sunrise: openMeteo?.daily?.sunrise?.[0]?.slice(11, 16) || '07:05',
+              sunset: openMeteo?.daily?.sunset?.[0]?.slice(11, 16) || '19:12',
+            },
+            todayPeriods: todayMet
+              ? [
+                  { label: '上午', bmTag: 'Pagi', ...Utils.translateBMForecast(todayMet.morning_forecast), isDay: true },
+                  { label: '下午', bmTag: 'Petang', ...Utils.translateBMForecast(todayMet.afternoon_forecast), isDay: true },
+                  { label: '夜間', bmTag: 'Malam', ...Utils.translateBMForecast(todayMet.night_forecast), isDay: false },
+                ]
+              : [],
+            hourly,
+            forecast7,
+          };
+        },
+
+        // 若即時 API 無法連線，依據日夜溫差餘弦曲線推算當前溫度
+        estimateDiurnalTemp(minC, maxC, hour) {
+          const mid = (minC + maxC) / 2;
+          const amp = (maxC - minC) / 2;
+          // 最高溫約落在 14:30，最低溫約落在 05:30
+          const rad = ((hour - 14.5) / 24) * Math.PI * 2;
+          return Number((mid + amp * Math.cos(rad)).toFixed(1));
+        },
+
+        buildHourly24(openMeteo, todayMet, lowC, highC, myt) {
+          if (openMeteo?.hourly?.time?.length) {
+            const times = openMeteo.hourly.time;
+            const nowPrefix = `${myt.dateStr}T${String(myt.hour).padStart(2, '0')}`;
+            let startIdx = times.findIndex((t) => t >= nowPrefix);
+            if (startIdx < 0) startIdx = 0;
+
+            const list = [];
+            for (let i = startIdx; i < Math.min(startIdx + 24, times.length); i++) {
+              const tStr = times[i];
+              const hh = tStr.slice(11, 16);
+              const wmo = Utils.translateWMO(openMeteo.hourly.weather_code?.[i]);
+              list.push({
+                label: i === startIdx ? '現在' : hh,
+                tempC: openMeteo.hourly.temperature_2m?.[i] ?? lowC,
+                rainProb: openMeteo.hourly.precipitation_probability?.[i] ?? 0,
+                uv: openMeteo.hourly.uv_index?.[i] ?? 0,
+                visibilityM: openMeteo.hourly.visibility?.[i] ?? null,
+                type: wmo.type,
+                zh: wmo.zh,
+                isDay: (openMeteo.hourly.is_day?.[i] ?? 1) === 1,
+              });
+            }
+            return list;
+          }
+
+          // 回退推算 24 小時（依 MET Malaysia 早/午/晚預報）
+          const list = [];
+          for (let offset = 0; offset < 24; offset++) {
+            const h = (myt.hour + offset) % 24;
+            const raw = h < 12 ? todayMet?.morning_forecast : h < 18 ? todayMet?.afternoon_forecast : todayMet?.night_forecast;
+            const parsed = Utils.translateBMForecast(raw || '');
+            list.push({
+              label: offset === 0 ? '現在' : `${String(h).padStart(2, '0')}:00`,
+              tempC: this.estimateDiurnalTemp(lowC, highC, h),
+              rainProb: parsed.rainProb,
+              uv: (h >= 9 && h <= 16) ? Number((Math.sin(((h - 7) / 11) * Math.PI) * 9).toFixed(1)) : 0,
+              visibilityM: 10000,
+              type: parsed.type,
+              zh: parsed.zh,
+              isDay: h >= 7 && h < 19,
+            });
+          }
+          return list;
+        },
+
+        build7DayList(metDays, openMeteo) {
+          const omDaily = openMeteo?.daily;
+          const omRainByDate = new Map();
+          if (omDaily?.time) {
+            omDaily.time.forEach((d, idx) => {
+              omRainByDate.set(d, omDaily.precipitation_probability_max?.[idx]);
+            });
+          }
+
+          if (metDays.length > 0) {
+            return metDays.slice(0, 7).map((d, idx) => {
+              const summary = Utils.translateBMForecast(d.summary_forecast);
+              const omProb = omRainByDate.get(d.date);
+              return {
+                date: d.date,
+                dayInfo: Utils.formatDayLabel(d.date, idx),
+                minC: Number(d.min_temp),
+                maxC: Number(d.max_temp),
+                summaryZh: summary.zh,
+                summaryBm: summary.bm,
+                whenZh: Utils.translateBMWhen(d.summary_when),
+                type: summary.type,
+                rainProb: omProb !== undefined && omProb !== null ? omProb : summary.rainProb,
+                morning: Utils.translateBMForecast(d.morning_forecast),
+                afternoon: Utils.translateBMForecast(d.afternoon_forecast),
+                night: Utils.translateBMForecast(d.night_forecast),
+              };
+            });
+          }
+
+          // 若 MET 暫時無資料，使用 Open-Meteo 7 天作為備援
+          if (omDaily?.time) {
+            return omDaily.time.slice(0, 7).map((dateStr, idx) => {
+              const prob = omDaily.precipitation_probability_max?.[idx] ?? 20;
+              const type = prob >= 70 ? 'storm' : prob >= 40 ? 'rain' : 'partly-cloudy';
+              return {
+                date: dateStr,
+                dayInfo: Utils.formatDayLabel(dateStr, idx),
+                minC: Math.round(omDaily.temperature_2m_min?.[idx] ?? 24),
+                maxC: Math.round(omDaily.temperature_2m_max?.[idx] ?? 32),
+                summaryZh: prob >= 70 ? '預期雷陣雨' : prob >= 40 ? '局部有雨' : '晴時多雲',
+                summaryBm: 'Open-Meteo 備援預報',
+                whenZh: '',
+                type,
+                rainProb: prob,
+                morning: null,
+                afternoon: null,
+                night: null,
+              };
+            });
+          }
+
+          return [];
+        },
+      };
+
+      /* =========================================================================
+         7. UI 渲染器 (UIRenderer)
+      ========================================================================= */
+      const UIRenderer = {
+        showLoading(isLoading) {
+          document.getElementById('skeleton-loader').classList.toggle('hidden', !isLoading);
+          document.getElementById('weather-main').classList.toggle('hidden', isLoading);
+        },
+
+        showBanner(message, type = 'warning', onRetry = null) {
+          const banner = document.getElementById('status-banner');
+          const icon = document.getElementById('status-banner-icon');
+          const text = document.getElementById('status-banner-text');
+          const retryBtn = document.getElementById('status-retry-btn');
+
+          banner.classList.remove('hidden', 'bg-rose-500/20', 'border-rose-300/40', 'text-rose-100', 'bg-amber-500/20', 'border-amber-300/40', 'text-amber-100', 'bg-sky-500/20', 'border-sky-300/40', 'text-sky-100');
+
+          if (type === 'error') {
+            banner.classList.add('bg-rose-500/20', 'border-rose-300/40', 'text-rose-100');
+            icon.setAttribute('data-lucide', 'alert-circle');
+          } else if (type === 'info') {
+            banner.classList.add('bg-sky-500/20', 'border-sky-300/40', 'text-sky-100');
+            icon.setAttribute('data-lucide', 'info');
+          } else {
+            banner.classList.add('bg-amber-500/20', 'border-amber-300/40', 'text-amber-100');
+            icon.setAttribute('data-lucide', 'alert-triangle');
+          }
+
+          text.textContent = message;
+          if (onRetry) {
+            retryBtn.classList.remove('hidden');
+            retryBtn.onclick = onRetry;
+          } else {
+            retryBtn.classList.add('hidden');
+          }
+          this.refreshIcons();
+        },
+
+        hideBanner() {
+          document.getElementById('status-banner').classList.add('hidden');
+        },
+
+        renderAll(payload) {
+          state.currentRenderPayload = payload;
+          AtmosphereEngine.apply(payload.visualType, payload.isDay);
+
+          this.renderHero(payload);
+          this.renderMetrics(payload);
+          this.renderHourly(payload);
+          this.render7Days(payload);
+          this.renderWarningsBanner(payload.city);
+          this.renderFavoritesBar();
+          this.updateFavoriteButton();
+          this.updateUnitButtons();
+          this.updateLastUpdatedLabel();
+          this.showLoading(false);
+          this.refreshIcons();
+        },
+
+        renderHero(payload) {
+          const { city, current, visualType, isDay, todayPeriods } = payload;
+
+          document.getElementById('hero-city-zh').textContent = city.zh;
+          document.getElementById('hero-city-en').textContent = city.name !== city.zh ? city.name : '';
+          document.getElementById('hero-loc-badge').textContent = `${city.id} · ${city.typeLabel}`;
+          document.getElementById('hero-region').textContent = `${city.regionZh} · ${city.regionEn}`;
+          document.getElementById('hero-temp').textContent = Utils.formatTemp(current.tempC);
+          document.getElementById('hero-feels-like').textContent = Utils.formatTemp(current.feelsLikeC);
+          document.getElementById('hero-high').textContent = Utils.formatTemp(current.highC);
+          document.getElementById('hero-low').textContent = Utils.formatTemp(current.lowC);
+          document.getElementById('hero-condition-zh').textContent = current.conditionZh;
+          document.getElementById('hero-condition-bm').textContent = current.conditionBm;
+          document.getElementById('hero-summary-when').textContent = current.summaryWhenZh;
+          document.getElementById('hero-weather-svg').innerHTML = Utils.getWeatherSVG(visualType, isDay, 'w-full h-full');
+
+          // 渲染今日早、午、晚三個官方時段
+          const periodsGrid = document.getElementById('today-periods-grid');
+          if (todayPeriods.length > 0) {
+            periodsGrid.innerHTML = todayPeriods.map((p) => `
+              <div class="glass-card-subtle px-3.5 py-3 flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5 text-xs text-white/70">
+                    <span class="font-semibold text-white/95">${p.label}</span>
+                    <span class="font-mono text-[11px] text-white/55">${p.bmTag}</span>
+                  </div>
+                  <p class="text-sm font-semibold text-white mt-0.5 truncate" title="${Utils.escapeHtml(p.bm)}">${Utils.escapeHtml(p.zh)}</p>
+                </div>
+                <div class="w-10 h-10 shrink-0">${Utils.getWeatherSVG(p.type, p.isDay, 'w-10 h-10')}</div>
+              </div>
+            `).join('');
+          } else {
+            periodsGrid.innerHTML = `<div class="col-span-3 text-xs text-white/70 py-2">暫無今日時段拆分資料</div>`;
+          }
+        },
+
+        renderMetrics(payload) {
+          const { current, hasLive } = payload;
+          const badge = document.getElementById('telemetry-badge');
+          badge.textContent = hasLive ? 'Open-Meteo 即時' : 'MET 推算模式';
+
+          document.getElementById('metric-humidity').textContent = `${Math.round(current.humidity)}%`;
+          document.getElementById('metric-humidity-desc').textContent = Utils.getHumidityDesc(current.humidity);
+
+          document.getElementById('metric-wind').innerHTML = `${current.windSpeed} <span class="text-sm font-normal text-white/75">km/h</span>`;
+          document.getElementById('metric-wind-desc').textContent = current.windDir;
+
+          const uvInfo = Utils.getUVInfo(current.uv);
+          document.getElementById('metric-uv').textContent = current.uv;
+          const uvLevelEl = document.getElementById('metric-uv-level');
+          uvLevelEl.textContent = uvInfo.label;
+          uvLevelEl.className = `text-xs font-semibold px-1.5 py-0.5 rounded-md ${uvInfo.color}`;
+          document.getElementById('metric-uv-bar').style.width = `${Math.min(100, uvInfo.pct)}%`;
+
+          document.getElementById('metric-pressure').innerHTML = `${current.pressure} <span class="text-sm font-normal text-white/75">hPa</span>`;
+          document.getElementById('metric-pressure-desc').textContent = Utils.getPressureDesc(current.pressure);
+
+          document.getElementById('metric-visibility').innerHTML = `${current.visibilityKm} <span class="text-sm font-normal text-white/75">km</span>`;
+          document.getElementById('metric-visibility-desc').textContent = Utils.getVisibilityDesc(current.visibilityKm);
+
+          document.getElementById('metric-sunrise').textContent = current.sunrise;
+          document.getElementById('metric-sunset').textContent = current.sunset;
+        },
+
+        renderHourly(payload) {
+          const { hourly, hasLive } = payload;
+          document.getElementById('hourly-source-note').textContent = hasLive
+            ? `未來 24 小時逐時溫度 (°${state.unit}) 與降雨機率`
+            : `依據 MET Malaysia 官方高低溫推算之 24 小時趨勢 (°${state.unit})`;
+
+          // 1) 渲染橫向滑動時段卡片列
+          const strip = document.getElementById('hourly-strip');
+          strip.innerHTML = hourly.map((h, i) => `
+            <div class="shrink-0 w-20 sm:w-[86px] rounded-2xl px-2.5 py-3 flex flex-col items-center gap-1.5 text-center border transition ${i === 0 ? 'bg-white/22 border-white/40' : 'bg-slate-900/20 border-white/12 hover:bg-white/15'}">
+              <span class="text-xs font-mono ${i === 0 ? 'font-bold text-white' : 'text-white/75'}">${h.label}</span>
+              <div class="w-9 h-9 my-0.5">${Utils.getWeatherSVG(h.type, h.isDay, 'w-9 h-9')}</div>
+              <span class="text-sm font-bold font-mono tabular-nums text-white">${Utils.formatTemp(h.tempC)}</span>
+              <span class="text-[11px] font-mono tabular-nums ${h.rainProb >= 40 ? 'text-sky-200 font-semibold' : 'text-white/55'}">
+                💧 ${h.rainProb}%
+              </span>
+            </div>
+          `).join('');
+
+          // 2) 繪製 Chart.js 平滑折線圖
+          this.renderHourlyChart(hourly);
+          this.applyHourlyViewMode();
+        },
+
+        renderHourlyChart(hourly) {
+          const canvas = document.getElementById('hourly-chart-canvas');
+          if (typeof Chart === 'undefined' || !canvas) return;
+
+          if (state.hourlyChartInstance) {
+            state.hourlyChartInstance.destroy();
+            state.hourlyChartInstance = null;
+          }
+
+          const ctx = canvas.getContext('2d');
+          const gradient = ctx.createLinearGradient(0, 0, 0, 230);
+          gradient.addColorStop(0, 'rgba(125, 211, 252, 0.42)');
+          gradient.addColorStop(0.75, 'rgba(125, 211, 252, 0.06)');
+          gradient.addColorStop(1, 'rgba(125, 211, 252, 0)');
+
+          const labels = hourly.map((h) => h.label);
+          const temps = hourly.map((h) => Utils.convertTempNum(h.tempC));
+          const rains = hourly.map((h) => h.rainProb);
+          const minVal = Math.floor(Math.min(...temps) - 2);
+          const maxVal = Math.ceil(Math.max(...temps) + 2);
+
+          state.hourlyChartInstance = new Chart(ctx, {
+            type: 'line',
+            data: {
+              labels,
+              datasets: [
+                {
+                  label: `溫度 (°${state.unit})`,
+                  data: temps,
+                  borderColor: '#ffffff',
+                  backgroundColor: gradient,
+                  borderWidth: 2.6,
+                  fill: true,
+                  tension: 0.42,
+                  pointRadius: 2.5,
+                  pointHoverRadius: 6,
+                  pointBackgroundColor: '#ffffff',
+                  pointBorderColor: 'rgba(14, 165, 233, 0.8)',
+                  pointBorderWidth: 2,
+                  yAxisID: 'y',
+                },
+                {
+                  type: 'bar',
+                  label: '降雨機率 (%)',
+                  data: rains,
+                  backgroundColor: 'rgba(56, 189, 248, 0.28)',
+                  borderRadius: 4,
+                  barPercentage: 0.55,
+                  yAxisID: 'y1',
+                },
+              ],
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              interaction: { mode: 'index', intersect: false },
+              plugins: {
+                legend: {
+                  display: true,
+                  position: 'top',
+                  align: 'end',
+                  labels: {
+                    color: 'rgba(255, 255, 255, 0.82)',
+                    boxWidth: 10,
+                    boxHeight: 10,
+                    usePointStyle: true,
+                    font: { family: '"Noto Sans TC", sans-serif', size: 11 },
+                  },
+                },
+                tooltip: {
+                  backgroundColor: 'rgba(11, 22, 40, 0.92)',
+                  titleColor: '#ffffff',
+                  bodyColor: '#e2e8f0',
+                  borderColor: 'rgba(255, 255, 255, 0.2)',
+                  borderWidth: 1,
+                  padding: 10,
+                  cornerRadius: 12,
+                  callbacks: {
+                    label: (ctxItem) => {
+                      if (ctxItem.datasetIndex === 0) return ` 溫度：${ctxItem.parsed.y}°${state.unit}`;
+                      return ` 降雨機率：${ctxItem.parsed.y}%`;
+                    },
+                  },
+                },
+              },
+              scales: {
+                x: {
+                  grid: { display: false },
+                  ticks: {
+                    color: 'rgba(255, 255, 255, 0.72)',
+                    maxTicksLimit: 8,
+                    font: { family: '"JetBrains Mono", monospace', size: 11 },
+                  },
+                },
+                y: {
+                  min: minVal,
+                  max: maxVal,
+                  grid: { color: 'rgba(255, 255, 255, 0.1)' },
+                  ticks: {
+                    color: 'rgba(255, 255, 255, 0.8)',
+                    callback: (v) => `${v}°`,
+                    font: { family: '"JetBrains Mono", monospace', size: 11 },
+                  },
+                },
+                y1: {
+                  display: false,
+                  min: 0,
+                  max: 110,
+                },
+              },
+            },
+          });
+        },
+
+        applyHourlyViewMode() {
+          const chartPanel = document.getElementById('hourly-chart-panel');
+          const cardsPanel = document.getElementById('hourly-cards-panel');
+          const tabChart = document.getElementById('hourly-tab-chart');
+          const tabCards = document.getElementById('hourly-tab-cards');
+
+          const isChart = state.hourlyViewMode === 'chart';
+          chartPanel.classList.toggle('hidden', !isChart);
+          cardsPanel.classList.toggle('mt-4', isChart);
+          cardsPanel.classList.toggle('pt-4', isChart);
+          cardsPanel.classList.toggle('border-t', isChart);
+
+          tabChart.setAttribute('aria-selected', String(isChart));
+          tabCards.setAttribute('aria-selected', String(!isChart));
+
+          tabChart.className = isChart
+            ? 'px-3 py-1 rounded-lg font-semibold bg-white text-slate-900 transition'
+            : 'px-3 py-1 rounded-lg font-semibold text-white/80 hover:text-white transition';
+          tabCards.className = !isChart
+            ? 'px-3 py-1 rounded-lg font-semibold bg-white text-slate-900 transition'
+            : 'px-3 py-1 rounded-lg font-semibold text-white/80 hover:text-white transition';
+        },
+
+        render7Days(payload) {
+          const list = document.getElementById('forecast-7day-list');
+          const days = payload.forecast7 || [];
+          if (days.length === 0) {
+            list.innerHTML = `<p class="text-xs text-white/70 py-4 text-center">目前無 7 天預報資料</p>`;
+            return;
+          }
+
+          const weekMin = Math.min(...days.map((d) => d.minC));
+          const weekMax = Math.max(...days.map((d) => d.maxC));
+          const span = Math.max(1, weekMax - weekMin);
+
+          list.innerHTML = days.map((d, idx) => {
+            const leftPct = ((d.minC - weekMin) / span) * 100;
+            const widthPct = Math.max(14, ((d.maxC - d.minC) / span) * 100);
+            const hasDetail = Boolean(d.morning && d.afternoon && d.night);
+
+            return `
+              <div class="day-row py-3 first:pt-1 last:pb-1 ${hasDetail ? 'cursor-pointer' : ''}" data-expanded="false">
+                <div class="flex items-center justify-between gap-2.5">
+                  <!-- 星期與日期 -->
+                  <div class="w-16 sm:w-[74px] shrink-0">
+                    <div class="text-sm font-semibold text-white">${d.dayInfo.primary}</div>
+                    <div class="text-[11px] font-mono text-white/60">${d.dayInfo.sub}</div>
+                  </div>
+
+                  <!-- 天氣圖示 + 降雨機率 -->
+                  <div class="flex items-center gap-2 min-w-0 flex-1">
+                    <div class="w-8 h-8 shrink-0">${Utils.getWeatherSVG(d.type, true, 'w-8 h-8')}</div>
+                    <div class="min-w-0">
+                      <div class="text-xs sm:text-sm font-medium text-white truncate" title="${Utils.escapeHtml(d.summaryBm)}">${Utils.escapeHtml(d.summaryZh)}</div>
+                      <div class="text-[11px] text-sky-200/90 font-mono">💧 ${d.rainProb}%${d.whenZh ? ` · ${d.whenZh}` : ''}</div>
+                    </div>
+                  </div>
+
+                  <!-- 溫度區間條 -->
+                  <div class="flex items-center gap-2 shrink-0 w-32 sm:w-40">
+                    <span class="text-xs font-mono tabular-nums text-white/75 w-7 text-right">${Utils.formatTemp(d.minC)}</span>
+                    <div class="flex-1 h-1.5 rounded-full bg-white/15 relative overflow-hidden">
+                      <div
+                        class="absolute top-0 bottom-0 rounded-full"
+                        style="left: ${leftPct.toFixed(1)}%; width: ${Math.min(100 - leftPct, widthPct).toFixed(1)}%; background: linear-gradient(90deg, #38bdf8 0%, #fbbf24 55%, #f97316 100%);"
+                      ></div>
+                    </div>
+                    <span class="text-xs font-mono tabular-nums font-bold text-white w-7">${Utils.formatTemp(d.maxC)}</span>
+                    ${hasDetail ? `<i data-lucide="chevron-down" class="day-chevron w-3.5 h-3.5 text-white/55 transition-transform duration-200"></i>` : ''}
+                  </div>
+                </div>
+
+                ${hasDetail ? `
+                  <div class="day-detail">
+                    <div class="mt-2.5 grid grid-cols-3 gap-2 pt-2 border-t border-white/10 text-xs">
+                      <div class="bg-slate-900/25 rounded-xl px-2.5 py-2">
+                        <div class="text-white/60 text-[11px]">上午 Pagi</div>
+                        <div class="text-white font-medium mt-0.5 truncate" title="${Utils.escapeHtml(d.morning.bm)}">${Utils.escapeHtml(d.morning.zh)}</div>
+                      </div>
+                      <div class="bg-slate-900/25 rounded-xl px-2.5 py-2">
+                        <div class="text-white/60 text-[11px]">下午 Petang</div>
+                        <div class="text-white font-medium mt-0.5 truncate" title="${Utils.escapeHtml(d.afternoon.bm)}">${Utils.escapeHtml(d.afternoon.zh)}</div>
+                      </div>
+                      <div class="bg-slate-900/25 rounded-xl px-2.5 py-2">
+                        <div class="text-white/60 text-[11px]">夜間 Malam</div>
+                        <div class="text-white font-medium mt-0.5 truncate" title="${Utils.escapeHtml(d.night.bm)}">${Utils.escapeHtml(d.night.zh)}</div>
+                      </div>
+                    </div>
+                  </div>
+                ` : ''}
+              </div>
+            `;
+          }).join('');
+
+          // 綁定點擊展開早午晚詳情
+          list.querySelectorAll('.day-row').forEach((row) => {
+            row.addEventListener('click', () => {
+              if (!row.querySelector('.day-detail')) return;
+              const expanded = row.getAttribute('data-expanded') === 'true';
+              row.setAttribute('data-expanded', String(!expanded));
+            });
+          });
+        },
+
+        renderWarningsBanner(city) {
+          const active = ApiService.getActiveWarnings();
+          const badge = document.getElementById('warnings-count-badge');
+          const banner = document.getElementById('alert-banner');
+
+          if (active.length > 0) {
+            badge.textContent = String(active.length);
+            badge.classList.remove('hidden');
+
+            // 優先顯示點名到目前城市或所屬州屬的警報
+            const needles = [city.name, city.regionEn?.replace(/^WP\s+/i, '')]
+              .filter(Boolean)
+              .map((s) => s.toLowerCase());
+            const localHit = active.find((w) => {
+              const hay = `${w.text_en || ''} ${w.text_bm || ''} ${w.heading_en || ''}`.toLowerCase();
+              return needles.some((n) => hay.includes(n));
+            });
+
+            const featured = localHit || active[0];
+            const prefix = localHit ? `【影響 ${city.zh} 區域】` : `【全馬共 ${active.length} 項生效中警報】`;
+            document.getElementById('alert-banner-title').textContent = `${prefix}${featured.warning_issue?.title_en || featured.heading_en || '氣象警報'}`;
+            document.getElementById('alert-banner-desc').textContent = featured.text_en || featured.text_bm || '';
+            banner.classList.remove('hidden');
+          } else {
+            badge.classList.add('hidden');
+            banner.classList.add('hidden');
+          }
+        },
+
+        renderFavoritesBar() {
+          const bar = document.getElementById('favorites-bar');
+          if (!state.favorites.length) {
+            bar.innerHTML = `<span class="text-xs text-white/55 italic">點擊城市卡片右上角「★ 收藏」即可快速切換</span>`;
+            return;
+          }
+
+          bar.innerHTML = state.favorites.map((fav) => {
+            const isCurrent = state.currentCity && state.currentCity.name.toLowerCase() === fav.name.toLowerCase();
+            return `
+              <div class="glass-pill ${isCurrent ? 'active' : ''} rounded-full pl-3 pr-1.5 py-1 text-xs flex items-center gap-1.5 shrink-0">
+                <button type="button" data-fav-select="${Utils.escapeHtml(fav.name)}" class="hover:underline focus:outline-none">
+                  ${Utils.escapeHtml(fav.zh)}
+                </button>
+                <button type="button" data-fav-remove="${Utils.escapeHtml(fav.name)}" class="p-0.5 rounded-full hover:bg-black/15 opacity-70 hover:opacity-100" title="從常用城市移除" aria-label="移除 ${Utils.escapeHtml(fav.zh)}">
+                  <svg viewBox="0 0 16 16" class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+                </button>
+              </div>
+            `;
+          }).join('');
+
+          bar.querySelectorAll('[data-fav-select]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const target = state.favorites.find((f) => f.name === btn.dataset.favSelect);
+              if (target) AppController.selectCity(target);
+            });
+          });
+
+          bar.querySelectorAll('[data-fav-remove]').forEach((btn) => {
+            btn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              FavoritesManager.remove(btn.dataset.favRemove);
+            });
+          });
+        },
+
+        updateFavoriteButton() {
+          if (!state.currentCity) return;
+          const saved = FavoritesManager.has(state.currentCity.name);
+          const btn = document.getElementById('favorite-toggle-btn');
+          const icon = document.getElementById('favorite-star-icon');
+          const txt = document.getElementById('favorite-toggle-text');
+
+          if (saved) {
+            btn.classList.add('bg-amber-400/25', 'border-amber-300/50');
+            icon.classList.add('fill-amber-300', 'text-amber-300');
+            txt.textContent = '已收藏';
+          } else {
+            btn.classList.remove('bg-amber-400/25', 'border-amber-300/50');
+            icon.classList.remove('fill-amber-300', 'text-amber-300');
+            txt.textContent = '收藏';
+          }
+        },
+
+        updateUnitButtons() {
+          const isC = state.unit === 'C';
+          const cBtn = document.getElementById('unit-c-btn');
+          const fBtn = document.getElementById('unit-f-btn');
+          const mBtn = document.getElementById('unit-toggle-mobile');
+
+          cBtn.className = isC
+            ? 'px-2.5 py-1 rounded-xl font-semibold transition-all bg-white text-slate-900'
+            : 'px-2.5 py-1 rounded-xl font-semibold transition-all text-white/80 hover:text-white';
+          fBtn.className = !isC
+            ? 'px-2.5 py-1 rounded-xl font-semibold transition-all bg-white text-slate-900'
+            : 'px-2.5 py-1 rounded-xl font-semibold transition-all text-white/80 hover:text-white';
+          mBtn.textContent = isC ? '°C → °F' : '°F → °C';
+        },
+
+        updateLastUpdatedLabel() {
+          if (!state.lastMetFetchAt) return;
+          const d = new Date(state.lastMetFetchAt);
+          const hhmm = new Intl.DateTimeFormat('zh-HK', {
+            timeZone: 'Asia/Kuala_Lumpur',
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: false,
+          }).format(d);
+          document.getElementById('last-updated-label').textContent = `上次同步：${hhmm} MYT`;
+        },
+
+        refreshIcons() {
+          if (typeof lucide !== 'undefined' && lucide.createIcons) {
+            lucide.createIcons();
+          }
+        },
+      };
+
+      /* =========================================================================
+         8. 常用城市收藏管理 (localStorage 持久化)
+      ========================================================================= */
+      const FavoritesManager = {
+        load() {
+          try {
+            const raw = localStorage.getItem(CONFIG.STORAGE_KEYS.FAVORITES);
+            if (raw) {
+              const parsed = JSON.parse(raw);
+              if (Array.isArray(parsed)) {
+                state.favorites = parsed;
+                return;
+              }
+            }
+          } catch (_) {}
+          // 初次使用預設收藏三個熱門馬來西亞城市，方便即時體驗切換
+          state.favorites = [
+            CURATED_CITIES[0], // 吉隆坡
+            CURATED_CITIES[1], // 喬治市 (檳城)
+            CURATED_CITIES[3], // 亞庇 (沙巴)
+          ].map(({ name, zh, regionZh, regionEn, lat, lon, preferredId }) => ({ name, zh, regionZh, regionEn, lat, lon, preferredId }));
+          this.save();
+        },
+
+        save() {
+          try {
+            localStorage.setItem(CONFIG.STORAGE_KEYS.FAVORITES, JSON.stringify(state.favorites));
+          } catch (_) {}
+        },
+
+        has(cityName) {
+          return state.favorites.some((f) => f.name.toLowerCase() === (cityName || '').toLowerCase());
+        },
+
+        toggle(city) {
+          if (!city) return;
+          if (this.has(city.name)) {
+            this.remove(city.name);
+          } else {
+            state.favorites.unshift({
+              id: city.id,
+              name: city.name,
+              zh: city.zh,
+              regionZh: city.regionZh,
+              regionEn: city.regionEn,
+              lat: city.lat,
+              lon: city.lon,
+              preferredId: city.preferredId,
+            });
+            if (state.favorites.length > 10) state.favorites.pop();
+            this.save();
+            UIRenderer.renderFavoritesBar();
+            UIRenderer.updateFavoriteButton();
+          }
+        },
+
+        remove(cityName) {
+          state.favorites = state.favorites.filter((f) => f.name.toLowerCase() !== cityName.toLowerCase());
+          this.save();
+          UIRenderer.renderFavoritesBar();
+          UIRenderer.updateFavoriteButton();
+        },
+      };
+
+      /* =========================================================================
+         9. 中英文智慧城市搜尋引擎 (支援鍵盤操作)
+      ========================================================================= */
+      const SearchController = {
+        init() {
+          const input = document.getElementById('city-search-input');
+          const clearBtn = document.getElementById('search-clear-btn');
+          const dropdown = document.getElementById('search-results-dropdown');
+
+          input.addEventListener('input', () => {
+            const q = input.value.trim();
+            clearBtn.classList.toggle('hidden', q.length === 0);
+            this.renderMatches(q);
+          });
+
+          input.addEventListener('focus', () => {
+            this.renderMatches(input.value.trim());
+          });
+
+          input.addEventListener('keydown', (e) => {
+            if (dropdown.classList.contains('hidden')) {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                this.submitDirectQuery(input.value.trim());
+              }
+              return;
+            }
+
+            if (e.key === 'ArrowDown') {
+              e.preventDefault();
+              state.searchFocusIndex = Math.min(state.currentSearchMatches.length - 1, state.searchFocusIndex + 1);
+              this.highlightFocusedItem();
+            } else if (e.key === 'ArrowUp') {
+              e.preventDefault();
+              state.searchFocusIndex = Math.max(0, state.searchFocusIndex - 1);
+              this.highlightFocusedItem();
+            } else if (e.key === 'Enter') {
+              e.preventDefault();
+              if (state.searchFocusIndex >= 0 && state.currentSearchMatches[state.searchFocusIndex]) {
+                this.pickCity(state.currentSearchMatches[state.searchFocusIndex]);
+              } else if (state.currentSearchMatches.length > 0) {
+                this.pickCity(state.currentSearchMatches[0]);
+              } else {
+                this.submitDirectQuery(input.value.trim());
+              }
+            } else if (e.key === 'Escape') {
+              this.closeDropdown();
+            }
+          });
+
+          clearBtn.addEventListener('click', () => {
+            input.value = '';
+            clearBtn.classList.add('hidden');
+            this.renderMatches('');
+            input.focus();
+          });
+
+          document.addEventListener('click', (e) => {
+            if (!document.getElementById('search-container').contains(e.target)) {
+              this.closeDropdown();
+            }
+          });
+        },
+
+        findMatches(query) {
+          const q = query.toLowerCase();
+          const results = [];
+          const seen = new Set();
+
+          // 1) 優先比對內建中英雙語城市清單
+          for (const city of CURATED_CITIES) {
+            const match = !q
+              || city.zh.toLowerCase().includes(q)
+              || city.name.toLowerCase().includes(q)
+              || city.regionZh.toLowerCase().includes(q)
+              || city.regionEn.toLowerCase().includes(q)
+              || city.aliases.some((a) => a.toLowerCase().includes(q));
+            if (match) {
+              const key = city.name.toLowerCase();
+              if (!seen.has(key)) {
+                seen.add(key);
+                results.push({ ...city, sourceTag: '熱門' });
+              }
+            }
+          }
+
+          // 2) 若有關鍵字，再搜尋全部 ~440 個 MET Malaysia 官方地點（含縣市、小鎮、休閒區）
+          if (q) {
+            for (const loc of state.metAllLocations) {
+              const key = `${loc.name.toLowerCase()}_${loc.prefix}`;
+              if (seen.has(loc.name.toLowerCase()) || seen.has(key)) continue;
+              if (loc.name.toLowerCase().includes(q) || loc.id.toLowerCase().includes(q)) {
+                seen.add(key);
+                results.push({ ...loc, sourceTag: loc.typeLabel });
+              }
+              if (results.length >= 14) break;
+            }
+          }
+
+          return results.slice(0, q ? 12 : 8);
+        },
+
+        renderMatches(query) {
+          const dropdown = document.getElementById('search-results-dropdown');
+          const list = document.getElementById('search-results-list');
+          const matches = this.findMatches(query);
+          state.currentSearchMatches = matches;
+          state.searchFocusIndex = -1;
+
+          if (matches.length === 0) {
+            list.innerHTML = `
+              <li class="px-4 py-4 text-center text-xs text-white/75">
+                找不到符合「<strong class="text-white">${Utils.escapeHtml(query)}</strong>」的馬來西亞地點。<br/>
+                <span class="text-white/55 mt-1 inline-block">建議輸入中文（如：吉隆坡、檳城、馬六甲、亞庇）或英文城市名。</span>
+              </li>
+            `;
+            dropdown.classList.remove('hidden');
+            return;
+          }
+
+          const header = !query
+            ? `<li class="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-white/50 bg-white/5">馬來西亞熱門城市</li>`
+            : '';
+
+          list.innerHTML = header + matches.map((c, idx) => `
+            <li data-idx="${idx}" role="option" class="search-option px-4 py-2.5 hover:bg-white/15 cursor-pointer flex items-center justify-between gap-3 transition">
+              <div class="min-w-0">
+                <div class="text-sm font-semibold text-white truncate">
+                  ${Utils.escapeHtml(c.zh)}
+                  ${c.zh !== c.name ? `<span class="text-xs font-normal text-white/65 ml-1.5">${Utils.escapeHtml(c.name)}</span>` : ''}
+                </div>
+                <div class="text-xs text-white/60 truncate">${Utils.escapeHtml(c.regionZh)} · ${Utils.escapeHtml(c.regionEn)}</div>
+              </div>
+              <span class="text-[11px] px-2 py-0.5 rounded-md bg-white/10 text-white/75 shrink-0">${Utils.escapeHtml(c.sourceTag || '地點')}</span>
+            </li>
+          `).join('');
+
+          list.querySelectorAll('.search-option').forEach((li) => {
+            li.addEventListener('click', () => {
+              const city = matches[Number(li.dataset.idx)];
+              if (city) this.pickCity(city);
+            });
+          });
+
+          dropdown.classList.remove('hidden');
+        },
+
+        highlightFocusedItem() {
+          const items = document.querySelectorAll('#search-results-list .search-option');
+          items.forEach((el, idx) => {
+            el.classList.toggle('bg-white/20', idx === state.searchFocusIndex);
+            if (idx === state.searchFocusIndex) el.scrollIntoView({ block: 'nearest' });
+          });
+        },
+
+        pickCity(city) {
+          const input = document.getElementById('city-search-input');
+          input.value = '';
+          document.getElementById('search-clear-btn').classList.add('hidden');
+          this.closeDropdown();
+          AppController.selectCity(city);
+        },
+
+        submitDirectQuery(query) {
+          if (!query) return;
+          const matches = this.findMatches(query);
+          if (matches.length > 0) {
+            this.pickCity(matches[0]);
+          } else {
+            this.closeDropdown();
+            UIRenderer.showBanner(`找不到馬來西亞城市「${query}」，請嘗試輸入「吉隆坡」、「檳城」、「新山」或英文地名（例如 Ipoh、Langkawi）。`, 'warning');
+          }
+        },
+
+        closeDropdown() {
+          document.getElementById('search-results-dropdown').classList.add('hidden');
+        },
+      };
+
+      /* =========================================================================
+         10. 官方警報 Modal 視窗控制器
+      ========================================================================= */
+      const WarningsModal = {
+        activeTab: 'weather',
+
+        init() {
+          const modal = document.getElementById('warnings-modal');
+          const openBtns = [
+            document.getElementById('warnings-modal-btn'),
+            document.getElementById('alert-banner-open-btn'),
+          ];
+          openBtns.forEach((b) => b?.addEventListener('click', () => this.open('weather')));
+
+          document.getElementById('warnings-modal-close').addEventListener('click', () => this.close());
+          modal.addEventListener('click', (e) => {
+            if (e.target === modal) this.close();
+          });
+
+          document.getElementById('modal-tab-weather').addEventListener('click', () => this.switchTab('weather'));
+          document.getElementById('modal-tab-quake').addEventListener('click', () => this.switchTab('quake'));
+        },
+
+        open(tab = 'weather') {
+          document.getElementById('warnings-modal').classList.remove('hidden');
+          this.switchTab(tab);
+        },
+
+        close() {
+          document.getElementById('warnings-modal').classList.add('hidden');
+        },
+
+        async switchTab(tab) {
+          this.activeTab = tab;
+          const wTab = document.getElementById('modal-tab-weather');
+          const qTab = document.getElementById('modal-tab-quake');
+
+          wTab.className = tab === 'weather'
+            ? 'pb-2.5 px-2 text-xs sm:text-sm font-semibold text-white border-b-2 border-sky-400'
+            : 'pb-2.5 px-2 text-xs sm:text-sm font-medium text-white/65 hover:text-white border-b-2 border-transparent';
+          qTab.className = tab === 'quake'
+            ? 'pb-2.5 px-2 text-xs sm:text-sm font-semibold text-white border-b-2 border-sky-400'
+            : 'pb-2.5 px-2 text-xs sm:text-sm font-medium text-white/65 hover:text-white border-b-2 border-transparent';
+
+          const body = document.getElementById('warnings-modal-body');
+
+          if (tab === 'weather') {
+            const active = ApiService.getActiveWarnings();
+            if (active.length === 0) {
+              body.innerHTML = `
+                <div class="py-10 text-center text-white/75 space-y-2">
+                  <div class="text-3xl">🌤️</div>
+                  <p class="font-semibold text-white">目前全馬來西亞無生效中的氣象警報</p>
+                  <p class="text-xs text-white/60">資料來源：MET Malaysia 官方即時警報 API</p>
+                </div>
+              `;
+              return;
+            }
+            body.innerHTML = active.map((w) => `
+              <div class="rounded-2xl bg-white/8 border border-amber-300/30 p-4 space-y-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <span class="text-xs font-bold px-2 py-0.5 rounded-md bg-amber-400 text-slate-950">${Utils.escapeHtml(w.warning_issue?.title_en || 'Weather Warning')}</span>
+                  <span class="text-[11px] font-mono text-white/65">有效至 ${(w.valid_to || '').replace('T', ' ').slice(0, 16)} MYT</span>
+                </div>
+                <h4 class="font-semibold text-white">${Utils.escapeHtml(w.heading_en || w.heading_bm || '')}</h4>
+                <p class="text-xs text-white/85 leading-relaxed">${Utils.escapeHtml(w.text_en || w.text_bm || '')}</p>
+                ${w.instruction_en ? `<p class="text-xs text-amber-200 bg-amber-500/10 rounded-xl px-3 py-2">💡 ${Utils.escapeHtml(w.instruction_en)}</p>` : ''}
+              </div>
+            `).join('');
+          } else {
+            body.innerHTML = `<div class="py-8 text-center text-xs text-white/70">正在讀取 MET Malaysia 最新地震監測紀錄...</div>`;
+            try {
+              const quakes = await ApiService.fetchEarthquakes();
+              if (!quakes.length) {
+                body.innerHTML = `<div class="py-10 text-center text-white/75">目前無近期地震監測資料。</div>`;
+                return;
+              }
+              body.innerHTML = quakes.map((q) => `
+                <div class="rounded-2xl bg-white/8 border border-white/15 p-4 flex items-start justify-between gap-4">
+                  <div class="space-y-1">
+                    <h4 class="font-semibold text-white">${Utils.escapeHtml(q.location_original || q.location || '震央資訊')}</h4>
+                    <p class="text-xs text-white/75">${Utils.escapeHtml(q.n_distancemas || '')}</p>
+                    <p class="text-[11px] font-mono text-white/60">時間：${(q.localdatetime || '').replace('T', ' ')} MYT · 深度：${q.depth ?? '--'} km</p>
+                  </div>
+                  <div class="shrink-0 text-center px-3 py-1.5 rounded-xl bg-rose-500/20 border border-rose-400/35">
+                    <div class="text-lg font-extrabold font-mono text-rose-200 leading-none">M${q.magdefault ?? '--'}</div>
+                    <div class="text-[10px] text-rose-200/80 mt-0.5">${Utils.escapeHtml(q.magtypedefault || '')}</div>
+                  </div>
+                </div>
+              `).join('');
+            } catch (err) {
+              body.innerHTML = `<div class="py-8 text-center text-xs text-rose-200">讀取地震監測資料失敗（${Utils.escapeHtml(err.message)}），請稍後再試。</div>`;
+            }
+          }
+        },
+      };
+
+      /* =========================================================================
+         11. 主流程控制器 (AppController)
+      ========================================================================= */
+      const AppController = {
+        clockTimer: null,
+        refreshTimer: null,
+
+        async init() {
+          FavoritesManager.load();
+          SearchController.init();
+          WarningsModal.init();
+          this.bindGlobalControls();
+          this.startMYTClock();
+          UIRenderer.updateUnitButtons();
+          UIRenderer.renderFavoritesBar();
+          UIRenderer.refreshIcons();
+
+          // 決定初始城市：優先預設「吉隆坡」（符合需求，且保留使用者操作體驗）
+          const defaultCity = CURATED_CITIES[0];
+
+          UIRenderer.showLoading(true);
+          try {
+            await ApiService.loadMetMalaysiaBundle(false);
+          } catch (err) {
+            this.handleMetError(err);
+          }
+
+          await this.selectCity(defaultCity);
+
+          // 啟動背景定時自動更新（每 15 分鐘）
+          this.refreshTimer = setInterval(() => {
+            this.refreshData(true, true);
+          }, CONFIG.AUTO_REFRESH_MS);
+        },
+
+        async selectCity(cityObj) {
+          state.currentCity = { ...cityObj };
+
+          // 立即更新標題列與收藏狀態，避免網路異常時卡片仍停留在舊城市名稱
+          document.getElementById('hero-city-zh').textContent = cityObj.zh || cityObj.name;
+          document.getElementById('hero-city-en').textContent = cityObj.name !== cityObj.zh ? cityObj.name : '';
+          document.getElementById('hero-region').textContent = `${cityObj.regionZh || '馬來西亞'} · ${cityObj.regionEn || 'Malaysia'}`;
+          UIRenderer.renderFavoritesBar();
+          UIRenderer.updateFavoriteButton();
+
+          UIRenderer.showLoading(true);
+          UIRenderer.hideBanner();
+
+          // 1) 確保 MET 資料已載入
+          if (state.metAllLocations.length === 0) {
+            try {
+              await ApiService.loadMetMalaysiaBundle(false);
+            } catch (err) {
+              this.handleMetError(err);
+            }
+          }
+
+          // 2) 解析該城市的 MET 官方預報群組
+          const metGroup = ApiService.resolveMetGroup(cityObj);
+
+          // 3) 若為動態搜尋地點且尚無座標，透過 Open-Meteo Geocoding 補齊
+          let lat = cityObj.lat;
+          let lon = cityObj.lon;
+          if ((lat == null || lon == null) && cityObj.name) {
+            try {
+              const geo = await ApiService.geocodeMalaysiaCity(cityObj.name);
+              if (geo) {
+                lat = geo.lat;
+                lon = geo.lon;
+                state.currentCity.lat = lat;
+                state.currentCity.lon = lon;
+                if (!state.currentCity.regionEn || state.currentCity.regionEn === 'Malaysia') {
+                  state.currentCity.regionEn = geo.regionEn;
+                }
+              }
+            } catch (_) {}
+          }
+
+          // 4) 抓取 Open-Meteo 即時與 24 小時逐時數據
+          let openMeteo = null;
+          if (lat != null && lon != null) {
+            try {
+              openMeteo = await ApiService.fetchOpenMeteo(lat, lon);
+            } catch (_) {
+              openMeteo = null;
+            }
+          }
+
+          // 若兩邊 API 皆無法連線，顯示明確錯誤提示
+          if (!metGroup && !openMeteo) {
+            UIRenderer.showLoading(false);
+            UIRenderer.showBanner(
+              `目前無法連線至馬來西亞政府氣象 API 與即時氣象服務（${cityObj.zh || cityObj.name}），請檢查網路連線後重試。`,
+              'error',
+              () => this.refreshData(true, false)
+            );
+            return;
+          }
+
+          if (!metGroup) {
+            UIRenderer.showBanner('MET Malaysia 官方預報暫時無法回應或達到速率上限，目前顯示 Open-Meteo 即時備援數據。', 'warning', () => this.refreshData(true, false));
+          } else if (!openMeteo) {
+            UIRenderer.showBanner('即時氣象感測 API 暫時無法連線，目前以 MET Malaysia 官方預報資料為主並顯示推算逐時曲線。', 'info');
+          }
+
+          const payload = WeatherComposer.compose(state.currentCity, metGroup, openMeteo);
+          UIRenderer.renderAll(payload);
+        },
+
+        async refreshData(forceMet = true, isSilent = false) {
+          const now = Date.now();
+          if (!isSilent && forceMet && now - state.lastManualRefreshAt < CONFIG.MANUAL_COOLDOWN_MS) {
+            const remain = Math.ceil((CONFIG.MANUAL_COOLDOWN_MS - (now - state.lastManualRefreshAt)) / 1000);
+            UIRenderer.showBanner(`為遵守 data.gov.my 每分鐘 4 次的官方 API 速率限制，請於 ${remain} 秒後再手動更新。`, 'info');
+            return;
+          }
+
+          state.lastManualRefreshAt = now;
+          this.setRefreshSpin(true);
+          try {
+            await ApiService.loadMetMalaysiaBundle(forceMet);
+            if (state.currentCity) {
+              await this.selectCity(state.currentCity);
+            }
+          } catch (err) {
+            if (!isSilent) this.handleMetError(err);
+          } finally {
+            this.setRefreshSpin(false);
+          }
+        },
+
+        handleMetError(err) {
+          if (err?.code === 429) {
+            UIRenderer.showBanner(`已達馬來西亞政府 API 頻率限制（4 次/分鐘），請於約 ${err.waitSec || 30} 秒後再重試。`, 'warning', () => this.refreshData(true, false));
+          } else {
+            UIRenderer.showBanner(`連線 MET Malaysia 官方 API 發生異常（${err?.message || '網路錯誤'}），系統將自動啟用快取或備援資料。`, 'warning', () => this.refreshData(true, false));
+          }
+        },
+
+        setRefreshSpin(spinning) {
+          document.querySelectorAll('#refresh-btn svg, #refresh-btn-mobile svg').forEach((el) => {
+            el.classList.toggle('animate-spin', spinning);
+          });
+        },
+
+        setUnit(newUnit) {
+          if (state.unit === newUnit) return;
+          state.unit = newUnit;
+          try {
+            localStorage.setItem(CONFIG.STORAGE_KEYS.UNIT, newUnit);
+          } catch (_) {}
+          UIRenderer.updateUnitButtons();
+          if (state.currentRenderPayload) {
+            UIRenderer.renderAll(state.currentRenderPayload);
+          }
+        },
+
+        startMYTClock() {
+          const updateClock = () => {
+            const myt = Utils.getMYTNow();
+            const el = document.getElementById('hero-local-time');
+            if (el) el.textContent = `${myt.dateStr} ${myt.timeStr} MYT`;
+          };
+          updateClock();
+          this.clockTimer = setInterval(updateClock, 1000);
+        },
+
+        bindGlobalControls() {
+          // 溫度單位切換（桌面 + 手機）
+          document.getElementById('unit-c-btn').addEventListener('click', () => this.setUnit('C'));
+          document.getElementById('unit-f-btn').addEventListener('click', () => this.setUnit('F'));
+          document.getElementById('unit-toggle-mobile').addEventListener('click', () => {
+            this.setUnit(state.unit === 'C' ? 'F' : 'C');
+          });
+
+          // 手動重新整理按鈕
+          document.getElementById('refresh-btn').addEventListener('click', () => this.refreshData(true, false));
+          document.getElementById('refresh-btn-mobile').addEventListener('click', () => this.refreshData(true, false));
+
+          // 收藏切換
+          document.getElementById('favorite-toggle-btn').addEventListener('click', () => {
+            FavoritesManager.toggle(state.currentCity);
+          });
+
+          // 24 小時視圖模式切換
+          document.getElementById('hourly-tab-chart').addEventListener('click', () => {
+            state.hourlyViewMode = 'chart';
+            UIRenderer.applyHourlyViewMode();
+            if (state.currentRenderPayload) UIRenderer.renderHourlyChart(state.currentRenderPayload.hourly);
+          });
+          document.getElementById('hourly-tab-cards').addEventListener('click', () => {
+            state.hourlyViewMode = 'cards';
+            UIRenderer.applyHourlyViewMode();
+          });
+
+          // 狀態提示列關閉
+          document.getElementById('status-close-btn').addEventListener('click', () => UIRenderer.hideBanner());
+        },
+      };
+
+      // 啟動應用程式
+      document.addEventListener('DOMContentLoaded', () => AppController.init());
+    })();
+  </script>
+</body>
+</html>
