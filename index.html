@@ -786,6 +786,97 @@
           </div>
         </section>
 
+        <!-- 3.5 空氣品質指數儀表板（馬來西亞 API / US AQI + 污染物明細） -->
+        <section class="glass-card p-5 sm:p-6" aria-label="空氣品質指數 API 與 AQI">
+          <div class="flex items-center justify-between gap-2 mb-4">
+            <div>
+              <h3 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+                <i data-lucide="wind" class="w-4 h-4 text-emerald-300"></i>
+                空氣品質指數 (API / AQI)
+              </h3>
+              <p class="text-xs text-white/70 mt-0.5">參照大馬環境局 API 與 US EPA AQI 分級標準</p>
+            </div>
+            <span id="aqi-source-badge" class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-white/12 border border-white/15 text-white/80 shrink-0">CAMS 模型</span>
+          </div>
+
+          <!-- AQI 核心讀數、等級標籤與健康建議 -->
+          <div class="glass-card-subtle p-4 space-y-3.5">
+            <div class="flex items-center justify-between gap-3">
+              <div class="flex items-baseline gap-2.5">
+                <span id="aqi-value" class="text-4xl font-extrabold font-mono tabular-nums text-white leading-none">--</span>
+                <div class="space-y-1">
+                  <span id="aqi-level-badge" class="inline-block text-xs font-bold px-2.5 py-0.5 rounded-full bg-white/15 text-white">載入中</span>
+                  <div id="aqi-eu-sub" class="text-[11px] font-mono text-white/65">EU AQI: --</div>
+                </div>
+              </div>
+              <a
+                href="https://apims.doe.gov.my/"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="text-[11px] px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white/85 hover:text-white transition shrink-0"
+                title="開啟馬來西亞環境局 (DOE) 官方 APIMS 地面測站"
+              >
+                DOE APIMS ↗
+              </a>
+            </div>
+
+            <!-- 6 段式 AQI 色階進度條與指標圓點 -->
+            <div>
+              <div class="relative h-2 w-full rounded-full overflow-visible" style="background: linear-gradient(90deg, #22c55e 0%, #22c55e 16%, #eab308 17%, #eab308 33%, #f97316 34%, #f97316 50%, #ef4444 51%, #ef4444 67%, #a855f7 68%, #a855f7 84%, #991b1b 85%, #991b1b 100%);">
+                <div id="aqi-marker" class="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-white border-2 border-slate-900 shadow-md transition-all duration-500" style="left: 0%;"></div>
+              </div>
+              <div class="flex justify-between text-[10px] font-mono text-white/55 mt-1.5">
+                <span>0 良好</span>
+                <span>50</span>
+                <span>100 中等</span>
+                <span>150</span>
+                <span>200 不健康</span>
+                <span>300+</span>
+              </div>
+            </div>
+
+            <!-- 健康與戶外活動建議 + 最佳空氣時段 -->
+            <div class="space-y-1.5 pt-1 border-t border-white/10">
+              <p id="aqi-advice" class="text-xs text-white/90 leading-relaxed">--</p>
+              <p id="aqi-best-window" class="hidden text-xs text-emerald-200 font-medium flex items-center gap-1.5"></p>
+            </div>
+          </div>
+
+          <!-- 六大污染物濃度明細 (μg/m³) -->
+          <div class="grid grid-cols-3 gap-2 mt-3">
+            <div class="glass-card-subtle px-3 py-2.5 text-center">
+              <div class="text-[11px] text-white/65 font-medium">PM2.5</div>
+              <div id="aqi-pm25" class="text-sm font-bold font-mono tabular-nums text-white mt-0.5">--</div>
+              <div class="text-[10px] text-white/45">μg/m³</div>
+            </div>
+            <div class="glass-card-subtle px-3 py-2.5 text-center">
+              <div class="text-[11px] text-white/65 font-medium">PM10</div>
+              <div id="aqi-pm10" class="text-sm font-bold font-mono tabular-nums text-white mt-0.5">--</div>
+              <div class="text-[10px] text-white/45">μg/m³</div>
+            </div>
+            <div class="glass-card-subtle px-3 py-2.5 text-center">
+              <div class="text-[11px] text-white/65 font-medium">O₃ 臭氧</div>
+              <div id="aqi-o3" class="text-sm font-bold font-mono tabular-nums text-white mt-0.5">--</div>
+              <div class="text-[10px] text-white/45">μg/m³</div>
+            </div>
+            <div class="glass-card-subtle px-3 py-2.5 text-center">
+              <div class="text-[11px] text-white/65 font-medium">NO₂</div>
+              <div id="aqi-no2" class="text-sm font-bold font-mono tabular-nums text-white mt-0.5">--</div>
+              <div class="text-[10px] text-white/45">μg/m³</div>
+            </div>
+            <div class="glass-card-subtle px-3 py-2.5 text-center">
+              <div class="text-[11px] text-white/65 font-medium">SO₂</div>
+              <div id="aqi-so2" class="text-sm font-bold font-mono tabular-nums text-white mt-0.5">--</div>
+              <div class="text-[10px] text-white/45">μg/m³</div>
+            </div>
+            <div class="glass-card-subtle px-3 py-2.5 text-center">
+              <div class="text-[11px] text-white/65 font-medium">CO</div>
+              <div id="aqi-co" class="text-sm font-bold font-mono tabular-nums text-white mt-0.5">--</div>
+              <div class="text-[10px] text-white/45">μg/m³</div>
+            </div>
+          </div>
+        </section>
+
         <!-- 4. 未來 7 天預報（MET Malaysia 官方資料 + 溫度區間條） -->
         <section class="glass-card p-5 sm:p-6">
           <div class="flex items-center justify-between mb-3.5">
@@ -809,7 +900,7 @@
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span>官方預報與警報：<a href="https://developer.data.gov.my/realtime-api/weather" target="_blank" rel="noopener noreferrer" class="underline decoration-white/40 hover:text-white">MET Malaysia via data.gov.my</a> (CC BY 4.0)</span>
         <span class="hidden sm:inline text-white/35">|</span>
-        <span>即時氣象與逐時：<a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer" class="underline decoration-white/40 hover:text-white">Open-Meteo</a></span>
+        <span>即時氣象與空氣品質：<a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer" class="underline decoration-white/40 hover:text-white">Open-Meteo (CAMS)</a></span>
       </div>
       <div class="flex items-center gap-3 font-mono tabular-nums">
         <span id="last-updated-label">尚未更新</span>
@@ -855,6 +946,7 @@
         MET_WARNING_URL: 'https://api.data.gov.my/weather/warning/',
         MET_QUAKE_URL: 'https://api.data.gov.my/weather/warning/earthquake/?sort=-utcdatetime&limit=5',
         OPEN_METEO_URL: 'https://api.open-meteo.com/v1/forecast',
+        OPEN_METEO_AQ_URL: 'https://air-quality-api.open-meteo.com/v1/air-quality',
         OPEN_METEO_GEO_URL: 'https://geocoding-api.open-meteo.com/v1/search',
         CACHE_TTL_MS: 15 * 60 * 1000,       // 15 分鐘快取（保護官方 4 次/分鐘速率限制）
         AUTO_REFRESH_MS: 15 * 60 * 1000,    // 每 15 分鐘背景自動更新
@@ -1106,6 +1198,68 @@
           if (km >= 10) return '視野清晰良好';
           if (km >= 5) return '能見度中等';
           return '視野偏低，注意行車';
+        },
+
+        // 空氣品質指數分級（對照馬來西亞 DOE API/IPU 與 US EPA AQI 標準）
+        getAQIInfo(aqi) {
+          if (aqi === null || aqi === undefined || Number.isNaN(Number(aqi))) {
+            return {
+              label: '暫無資料',
+              badgeClass: 'bg-white/15 text-white/80',
+              advice: '暫時無法取得此地點的即時空氣品質模型資料，可點擊右上角開啟馬來西亞環境局 APIMS 查詢。',
+              pct: 0,
+            };
+          }
+          const v = Math.max(0, Math.round(Number(aqi)));
+          // 將 0~300+ 映射至 6 段進度條（每段 50，佔約 16.6%）
+          const pct = v <= 300 ? Math.min(98, Math.max(2, (v / 300) * 85)) : Math.min(98, 85 + ((v - 300) / 200) * 13);
+
+          if (v <= 50) {
+            return {
+              label: '良好 Good',
+              badgeClass: 'bg-emerald-400/25 text-emerald-100 border border-emerald-300/35',
+              advice: '空氣清新良好，非常適合戶外跑步、行山與各類體能活動。',
+              pct,
+            };
+          }
+          if (v <= 100) {
+            return {
+              label: '中等 Moderate',
+              badgeClass: 'bg-yellow-400/25 text-yellow-100 border border-yellow-300/35',
+              advice: '空氣品質尚可接受，一般民眾可正常戶外活動；極敏感族群宜留意身體狀況。',
+              pct,
+            };
+          }
+          if (v <= 150) {
+            return {
+              label: '對敏感族群不健康',
+              badgeClass: 'bg-orange-400/25 text-orange-100 border border-orange-300/40',
+              advice: '兒童、長者及哮喘／心血管敏感族群應減少長時間劇烈戶外運動，外出可考慮配戴口罩。',
+              pct,
+            };
+          }
+          if (v <= 200) {
+            return {
+              label: '不健康 Unhealthy',
+              badgeClass: 'bg-rose-500/30 text-rose-100 border border-rose-400/45',
+              advice: '所有族群皆可能出現不適，建議減少戶外劇烈活動、關閉門窗並開啟空氣清淨機。',
+              pct,
+            };
+          }
+          if (v <= 300) {
+            return {
+              label: '非常不健康 Very Unhealthy',
+              badgeClass: 'bg-purple-500/35 text-purple-100 border border-purple-400/45',
+              advice: '健康警報：空氣嚴重受煙霞或污染物影響，請避免戶外活動並配戴 N95 防護口罩。',
+              pct,
+            };
+          }
+          return {
+            label: '危險 Hazardous',
+            badgeClass: 'bg-red-800/60 text-red-100 border border-red-400/50',
+            advice: '緊急健康警示：請留在室內緊閉門窗，並立即查閱馬來西亞環境局 (DOE APIMS) 官方指引。',
+            pct,
+          };
         },
 
         // HTML 安全轉義（防範 XSS）
@@ -1389,6 +1543,19 @@
           return await this.fetchJsonWithTimeout(`${CONFIG.OPEN_METEO_URL}?${params.toString()}`, 12000);
         },
 
+        // 取得 Open-Meteo 空氣品質資料（免費免 API Key，含 US AQI、EU AQI 與六大污染物）
+        async fetchAirQuality(lat, lon) {
+          const params = new URLSearchParams({
+            latitude: String(lat),
+            longitude: String(lon),
+            current: 'us_aqi,european_aqi,pm2_5,pm10,ozone,nitrogen_dioxide,sulphur_dioxide,carbon_monoxide',
+            hourly: 'us_aqi,pm2_5',
+            timezone: 'Asia/Kuala_Lumpur',
+            forecast_days: '2',
+          });
+          return await this.fetchJsonWithTimeout(`${CONFIG.OPEN_METEO_AQ_URL}?${params.toString()}`, 10000);
+        },
+
         // 若搜尋到非內建清單的馬來西亞小鎮，透過 Open-Meteo Geocoding 自動查詢精準座標
         async geocodeMalaysiaCity(cityName) {
           const url = `${CONFIG.OPEN_METEO_GEO_URL}?name=${encodeURIComponent(cityName)}&count=3&language=en&format=json`;
@@ -1454,7 +1621,7 @@
          6. 資料融合引擎（合併 MET 官方預報 + Open-Meteo 即時逐時，並具離線推算回退）
       ========================================================================= */
       const WeatherComposer = {
-        compose(cityInfo, metGroup, openMeteo) {
+        compose(cityInfo, metGroup, openMeteo, airQualityRaw = null) {
           const myt = Utils.getMYTNow();
           const metDays = metGroup?.days || [];
           const todayMet = metDays.find((d) => d.date === myt.dateStr) || metDays[0] || null;
@@ -1501,8 +1668,9 @@
             ? Number((currentHourSlot.visibilityM / 1000).toFixed(1))
             : (visualType === 'haze' ? 4.5 : visualType === 'storm' ? 6.0 : 12.0);
 
-          // 組合 7 天預報清單
+          // 組合 7 天預報清單與空氣品質資料
           const forecast7 = this.build7DayList(metDays, openMeteo);
+          const airQuality = this.buildAirQuality(airQualityRaw, myt);
 
           return {
             city: {
@@ -1540,6 +1708,53 @@
               : [],
             hourly,
             forecast7,
+            airQuality,
+          };
+        },
+
+        // 解析 Open-Meteo 空氣品質資料並推算未來 24 小時最佳戶外活動時段
+        buildAirQuality(aqRaw, myt) {
+          const cur = aqRaw?.current;
+          if (!cur) return null;
+
+          let bestWindow = null;
+          const times = aqRaw?.hourly?.time;
+          const aqis = aqRaw?.hourly?.us_aqi;
+          if (Array.isArray(times) && Array.isArray(aqis) && times.length > 0) {
+            const nowPrefix = `${myt.dateStr}T${String(myt.hour).padStart(2, '0')}`;
+            let startIdx = times.findIndex((t) => t >= nowPrefix);
+            if (startIdx < 0) startIdx = 0;
+
+            const endLimit = Math.min(startIdx + 24, times.length - 2);
+            let minAvg = Infinity;
+            let bestStart = -1;
+            for (let i = startIdx; i < endLimit; i++) {
+              const vals = [aqis[i], aqis[i + 1], aqis[i + 2]].filter((v) => v != null && !Number.isNaN(Number(v)));
+              if (vals.length === 3) {
+                const avg = (vals[0] + vals[1] + vals[2]) / 3;
+                if (avg < minAvg) {
+                  minAvg = avg;
+                  bestStart = i;
+                }
+              }
+            }
+            if (bestStart >= 0) {
+              const startLabel = times[bestStart].slice(11, 16);
+              const endLabel = times[Math.min(bestStart + 3, times.length - 1)].slice(11, 16);
+              bestWindow = { range: `${startLabel}–${endLabel}`, avgAqi: Math.round(minAvg) };
+            }
+          }
+
+          return {
+            usAqi: cur.us_aqi != null ? Math.round(cur.us_aqi) : null,
+            euAqi: cur.european_aqi != null ? Math.round(cur.european_aqi) : null,
+            pm25: cur.pm2_5 != null ? Number(cur.pm2_5).toFixed(1) : '--',
+            pm10: cur.pm10 != null ? Number(cur.pm10).toFixed(1) : '--',
+            o3: cur.ozone != null ? Number(cur.ozone).toFixed(1) : '--',
+            no2: cur.nitrogen_dioxide != null ? Number(cur.nitrogen_dioxide).toFixed(1) : '--',
+            so2: cur.sulphur_dioxide != null ? Number(cur.sulphur_dioxide).toFixed(1) : '--',
+            co: cur.carbon_monoxide != null ? Math.round(cur.carbon_monoxide) : '--',
+            bestWindow,
           };
         },
 
@@ -1702,6 +1917,7 @@
 
           this.renderHero(payload);
           this.renderMetrics(payload);
+          this.renderAirQuality(payload);
           this.renderHourly(payload);
           this.render7Days(payload);
           this.renderWarningsBanner(payload.city);
@@ -1775,6 +1991,36 @@
 
           document.getElementById('metric-sunrise').textContent = current.sunrise;
           document.getElementById('metric-sunset').textContent = current.sunset;
+        },
+
+        renderAirQuality(payload) {
+          const aq = payload.airQuality;
+          const info = Utils.getAQIInfo(aq?.usAqi);
+
+          document.getElementById('aqi-value').textContent = aq?.usAqi != null ? String(aq.usAqi) : '--';
+          const badge = document.getElementById('aqi-level-badge');
+          badge.textContent = info.label;
+          badge.className = `inline-block text-xs font-bold px-2.5 py-0.5 rounded-full ${info.badgeClass}`;
+
+          document.getElementById('aqi-eu-sub').textContent = aq?.euAqi != null ? `EU AQI: ${aq.euAqi} · US AQI / 估算 API` : 'US AQI / 估算 API';
+          document.getElementById('aqi-marker').style.left = `${info.pct}%`;
+          document.getElementById('aqi-advice').textContent = info.advice;
+
+          const bestEl = document.getElementById('aqi-best-window');
+          if (aq?.bestWindow) {
+            bestEl.textContent = `🌿 未來 24 小時最佳戶外時段：${aq.bestWindow.range}（預估 AQI 約 ${aq.bestWindow.avgAqi}）`;
+            bestEl.classList.remove('hidden');
+          } else {
+            bestEl.classList.add('hidden');
+          }
+
+          document.getElementById('aqi-source-badge').textContent = aq ? 'Open-Meteo CAMS' : '暫無連線';
+          document.getElementById('aqi-pm25').textContent = aq?.pm25 ?? '--';
+          document.getElementById('aqi-pm10').textContent = aq?.pm10 ?? '--';
+          document.getElementById('aqi-o3').textContent = aq?.o3 ?? '--';
+          document.getElementById('aqi-no2').textContent = aq?.no2 ?? '--';
+          document.getElementById('aqi-so2').textContent = aq?.so2 ?? '--';
+          document.getElementById('aqi-co').textContent = aq?.co ?? '--';
         },
 
         renderHourly(payload) {
@@ -2554,14 +2800,16 @@
             } catch (_) {}
           }
 
-          // 4) 抓取 Open-Meteo 即時與 24 小時逐時數據
+          // 4) 並發抓取 Open-Meteo 即時氣象與空氣品質 (API / AQI) 數據
           let openMeteo = null;
+          let airQualityRaw = null;
           if (lat != null && lon != null) {
-            try {
-              openMeteo = await ApiService.fetchOpenMeteo(lat, lon);
-            } catch (_) {
-              openMeteo = null;
-            }
+            const [omRes, aqRes] = await Promise.allSettled([
+              ApiService.fetchOpenMeteo(lat, lon),
+              ApiService.fetchAirQuality(lat, lon),
+            ]);
+            if (omRes.status === 'fulfilled') openMeteo = omRes.value;
+            if (aqRes.status === 'fulfilled') airQualityRaw = aqRes.value;
           }
 
           // 若兩邊 API 皆無法連線，顯示明確錯誤提示
@@ -2581,7 +2829,7 @@
             UIRenderer.showBanner('即時氣象感測 API 暫時無法連線，目前以 MET Malaysia 官方預報資料為主並顯示推算逐時曲線。', 'info');
           }
 
-          const payload = WeatherComposer.compose(state.currentCity, metGroup, openMeteo);
+          const payload = WeatherComposer.compose(state.currentCity, metGroup, openMeteo, airQualityRaw);
           UIRenderer.renderAll(payload);
         },
 
